@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.local
+dev.db
+dev.db-shm
+dev.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+coverage/

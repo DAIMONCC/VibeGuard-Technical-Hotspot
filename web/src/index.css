@@ -1,0 +1,97 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap');
+
+:root {
+  --bg: #061019;
+  --bg-deep: #040b12;
+  --panel-bg: rgba(10, 18, 30, 0.88);
+  --border: rgba(145, 166, 189, 0.2);
+  --text-strong: #ecf4fb;
+  --text-soft: #a8bbcd;
+  --muted-strong: #7f93a6;
+  --signal: #0cc1a7;
+  --ok: #85f1c4;
+  --warn: #ffb36a;
+  --accent-line: rgba(255, 136, 76, 0.7);
+  --shadow: 0 24px 70px rgba(0, 0, 0, 0.32);
+  --sans: 'IBM Plex Sans SC', 'Segoe UI', sans-serif;
+  --heading: 'Space Grotesk', 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', Consolas, monospace;
+  font: 17px/1.6 var(--sans);
+  color: var(--text-soft);
+  background:
+    radial-gradient(circle at top left, rgba(255, 136, 76, 0.16), transparent 22%),
+    radial-gradient(circle at top right, rgba(12, 193, 167, 0.1), transparent 18%),
+    linear-gradient(180deg, var(--bg), var(--bg-deep));
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background-color: var(--bg-deep);
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(circle at center, black, transparent 90%);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3,
+strong {
+  font-family: var(--heading);
+  color: var(--text-strong);
+}
+
+h1 {
+  font-size: clamp(2.8rem, 6vw, 5rem);
+  line-height: 0.98;
+  letter-spacing: -0.06em;
+}
+
+h2 {
+  font-size: clamp(1.35rem, 3vw, 1.9rem);
+  line-height: 1.1;
+}
+
+h3 {
+  font-size: 1.18rem;
+  line-height: 1.25;
+}
+
+p {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+}
