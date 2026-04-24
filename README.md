@@ -1,4 +1,4 @@
-# YD Hot Monitor
+# YD--VibeGuard 技术热点智溯助手
 
 一个轻量的 AI 热点监控工具，面向需要第一时间发现大模型、AI 编程工具和社区动态的内容创作者。
 
@@ -10,10 +10,9 @@
 ## 已实现
 
 - 关键词监控：手动添加关键词，系统定时扫描并识别真假与相关性。
-- 范围发现：为类似“AI 编程”的主题范围自动发现热点。
-- 多源抓取：DuckDuckGo 网页搜索、Google News RSS、Hacker News、Twitter API。
+- 多源抓取：DuckDuckGo 网页搜索、Google News RSS、Hacker News、Twitter / X（通过 twitterapi.io）。
 - AI 判定：通过 OpenRouter 对候选内容做真实性、相关性、通知必要性判断。
-- 通知方式：站内通知默认启用，SMTP 邮件在配置后自动发送。
+- 通知方式：站内通知通过铃铛面板查看，SMTP 邮件在配置后自动发送。
 - Agent Skill：提供给其他 AI 代理调用的技能说明文档。
 
 ## 技术栈
@@ -37,7 +36,7 @@ SMTP_PORT=587
 SMTP_USER=...
 SMTP_PASS=...
 SMTP_FROM=...
-TWITTER_BEARER_TOKEN=可选
+TWITTERAPI_IO_API_KEY=可选
 ```
 
 2. 安装依赖：
@@ -81,5 +80,5 @@ npm run lint
 ## 当前限制
 
 - 未配置 OpenRouter 时会退回本地启发式规则，仅用于兜底，不建议长期使用。
-- Twitter 依赖 Bearer Token；未配置时系统仍会从其他来源抓取。
+- Twitter / X 依赖 twitterapi.io 的 API key；未配置时系统仍会从其他来源抓取。
 - 第一版没有用户系统和权限隔离，定位为个人轻量工具。

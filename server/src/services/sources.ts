@@ -3,7 +3,6 @@ import { promisify } from 'node:util'
 
 import Parser from 'rss-parser'
 import { load } from 'cheerio'
-import { TwitterApi } from 'twitter-api-v2'
 
 import { config } from '../config.js'
 import { type CandidateItem } from '../types.js'
@@ -354,34 +353,62 @@ async function fetchSiteSearchViaSogou(
 }
 
 async function fetchTwitter(query: string): Promise<CandidateItem[]> {
-  if (!config.twitterBearerToken) {
+  if (!config.twitterApiKey) {
     return []
   }
 
-  const client = new TwitterApi(config.twitterBearerToken).readOnly
-  const result = await client.v2.search(`${query} -is:retweet`, {
-    max_results: 10,
-    expansions: ['author_id'],
-    'tweet.fields': ['created_at', 'public_metrics', 'author_id'],
-    'user.fields': ['username', 'verified'],
+  const requestUrl = new URL('https://api.twitterapi.io/twitter/tweet/advanced_search')
+  requestUrl.searchParams.set('query', `${query} -filter:retweets`)
+  requestUrl.searchParams.set('queryType', 'Latest')
+
+  const response = await fetch(requestUrl, {
+    headers: {
+      ...requestHeaders,
+      'x-api-key': config.twitterApiKey,
+    },
   })
 
-  return result.tweets.map((tweet) => {
-    const author = result.includes.author(tweet)
+  if (!response.ok) {
+    const detail = sanitizeText(await response.text())
+    throw new Error(`twitterapi.io search failed with ${response.status}${detail ? `: ${detail}` : ''}`)
+  }
+
+  const payload = (await response.json()) as {
+    tweets?: Array<{
+      id?: string
+      url?: string
+      text?: string
+      createdAt?: string
+      author?: {
+        userName?: string
+      }
+    }>
+  }
+
+  const tweets = payload.tweets || []
+
+  return tweets
+    .filter((tweet) => tweet.id && tweet.text)
+    .slice(0, 10)
+    .map((tweet) => {
+      const author = tweet.author
+      const tweetUrl =
+        tweet.url ||
+        (author?.userName
+          ? `https://x.com/${author.userName}/status/${tweet.id}`
+          : `https://x.com/i/web/status/${tweet.id}`)
+
     return {
       source: 'Twitter',
-      externalId: tweet.id,
-      title: sanitizeText(tweet.text.slice(0, 140)),
-      snippet: sanitizeText(tweet.text),
-      url: author ? `https://x.com/${author.username}/status/${tweet.id}` : `https://x.com/i/web/status/${tweet.id}`,
-      publishedAt: tweet.created_at || null,
-      author: author?.username || null,
-      rawPayload: {
-        tweet,
-        author,
-      },
-    } satisfies CandidateItem
-  })
+        externalId: String(tweet.id),
+        title: sanitizeText(String(tweet.text).slice(0, 140)),
+        snippet: sanitizeText(tweet.text),
+        url: tweetUrl,
+        publishedAt: tweet.createdAt || null,
+        author: author?.userName || null,
+        rawPayload: tweet as Record<string, unknown>,
+      } satisfies CandidateItem
+    })
 }
 
 export async function fetchCandidates(query: string): Promise<CandidateItem[]> {

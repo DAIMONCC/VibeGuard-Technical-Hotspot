@@ -34,7 +34,7 @@ export const config = {
   openRouterApiKey: process.env.OPENROUTER_API_KEY?.trim() ?? '',
   openRouterModel: process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-4.1-mini',
   openRouterSiteUrl: process.env.OPENROUTER_SITE_URL?.trim() || 'http://localhost:5173',
-  openRouterTitle: process.env.OPENROUTER_TITLE?.trim() || 'YD Hot Monitor',
+  openRouterTitle: process.env.OPENROUTER_TITLE?.trim() || 'YD--VibeGuard 技术热点智溯助手',
   smtpHost: process.env.SMTP_HOST?.trim() ?? '',
   smtpPort: Number(process.env.SMTP_PORT ?? 587),
   smtpSecure: process.env.SMTP_SECURE === 'true',
@@ -42,7 +42,11 @@ export const config = {
   smtpPass: process.env.SMTP_PASS?.trim() ?? '',
   smtpFrom: process.env.SMTP_FROM?.trim() ?? '',
   defaultAlertEmailTo: process.env.ALERT_EMAIL_TO?.trim() ?? '',
-  twitterBearerToken: process.env.TWITTER_BEARER_TOKEN?.trim() ?? '',
+  twitterApiKey:
+    process.env.TWITTERAPI_IO_API_KEY?.trim() ||
+    process.env.TWITTER_API_IO_API_KEY?.trim() ||
+    process.env.TWITTER_BEARER_TOKEN?.trim() ||
+    '',
 }
 
 export function getConfigStatus() {
@@ -54,6 +58,6 @@ export function getConfigStatus() {
     openRouterMessage: openRouterRuntime.message,
     openRouterLastCheckedAt: openRouterRuntime.lastCheckedAt,
     smtpReady: Boolean(config.smtpHost && config.smtpUser && config.smtpPass && config.smtpFrom),
-    twitterReady: Boolean(config.twitterBearerToken),
+    twitterReady: Boolean(config.twitterApiKey),
   }
 }

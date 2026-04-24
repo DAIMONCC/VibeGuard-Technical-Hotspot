@@ -13,15 +13,7 @@ export interface DashboardData {
     keyword: string
     intervalMinutes: number
     emailTo: string | null
-    lastCheckedAt: string | null
-    createdAt: string
-  }>
-  discoveryScopes: Array<{
-    id: number
-    name: string
-    query: string
-    intervalMinutes: number
-    emailTo: string | null
+    enabled: boolean
     lastCheckedAt: string | null
     createdAt: string
   }>
@@ -94,16 +86,13 @@ export const api = {
   deleteWatchKeyword(id: number) {
     return request(`/api/watch-keywords/${id}`, { method: 'DELETE' })
   },
-  createDiscoveryScope(payload: { name: string; query: string; intervalMinutes: number; emailTo?: string }) {
-    return request('/api/discovery-scopes', {
-      method: 'POST',
-      body: JSON.stringify(payload),
+  setWatchKeywordEnabled(id: number, enabled: boolean) {
+    return request(`/api/watch-keywords/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
     })
   },
-  deleteDiscoveryScope(id: number) {
-    return request(`/api/discovery-scopes/${id}`, { method: 'DELETE' })
-  },
-  runNow(kind: 'watch' | 'scope' | 'all' = 'all') {
+  runNow(kind: 'watch' | 'all' = 'all') {
     return request<{ ok: true; summary: { scannedTargets: number; results: number; inserted: number; notified: number; errors: string[] } }>('/api/jobs/run-now', {
       method: 'POST',
       body: JSON.stringify({ kind }),

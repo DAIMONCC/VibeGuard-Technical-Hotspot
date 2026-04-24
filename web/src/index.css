@@ -1,27 +1,27 @@
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap');
+@import "tailwindcss";
 
 :root {
-  --bg: #061019;
-  --bg-deep: #040b12;
-  --panel-bg: rgba(10, 18, 30, 0.88);
-  --border: rgba(145, 166, 189, 0.2);
-  --text-strong: #ecf4fb;
-  --text-soft: #a8bbcd;
-  --muted-strong: #7f93a6;
-  --signal: #0cc1a7;
-  --ok: #85f1c4;
-  --warn: #ffb36a;
-  --accent-line: rgba(255, 136, 76, 0.7);
-  --shadow: 0 24px 70px rgba(0, 0, 0, 0.32);
+  --bg: #07111b;
+  --bg-deep: #030813;
+  --panel-bg: rgba(8, 15, 26, 0.82);
+  --panel-soft: rgba(255, 255, 255, 0.04);
+  --border: rgba(144, 166, 194, 0.16);
+  --text-strong: #f2f7fb;
+  --text-soft: #9db3c5;
+  --text-dim: #6e8496;
+  --signal: #6effe6;
+  --signal-soft: rgba(110, 255, 230, 0.14);
+  --ok: #8df6bc;
+  --warn: #ffc37a;
+  --danger: #ff8e8e;
+  --accent: #6ed8ff;
+  --accent-warm: #ff9a62;
+  --shadow: 0 32px 90px rgba(0, 0, 0, 0.42);
   --sans: 'IBM Plex Sans SC', 'Segoe UI', sans-serif;
   --heading: 'Space Grotesk', 'Segoe UI', sans-serif;
   --mono: 'JetBrains Mono', Consolas, monospace;
   font: 17px/1.6 var(--sans);
-  color: var(--text-soft);
-  background:
-    radial-gradient(circle at top left, rgba(255, 136, 76, 0.16), transparent 22%),
-    radial-gradient(circle at top right, rgba(12, 193, 167, 0.1), transparent 18%),
-    linear-gradient(180deg, var(--bg), var(--bg-deep));
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -40,7 +40,13 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background-color: var(--bg-deep);
+  color: var(--text-soft);
+  background:
+    radial-gradient(circle at top left, rgba(110, 255, 230, 0.12), transparent 24%),
+    radial-gradient(circle at top right, rgba(110, 216, 255, 0.12), transparent 18%),
+    radial-gradient(circle at 80% 20%, rgba(255, 154, 98, 0.14), transparent 22%),
+    linear-gradient(180deg, var(--bg), var(--bg-deep));
+  font-family: var(--sans);
 }
 
 body::before {
@@ -49,10 +55,10 @@ body::before {
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-  background-size: 32px 32px;
-  mask-image: radial-gradient(circle at center, black, transparent 90%);
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(circle at center, black, transparent 86%);
 }
 
 #root {
@@ -68,18 +74,18 @@ strong {
 }
 
 h1 {
-  font-size: clamp(2.8rem, 6vw, 5rem);
-  line-height: 0.98;
-  letter-spacing: -0.06em;
+  font-size: clamp(3rem, 6vw, 5.7rem);
+  line-height: 0.94;
+  letter-spacing: -0.07em;
 }
 
 h2 {
-  font-size: clamp(1.35rem, 3vw, 1.9rem);
-  line-height: 1.1;
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  line-height: 1.06;
 }
 
 h3 {
-  font-size: 1.18rem;
+  font-size: 1.08rem;
   line-height: 1.25;
 }
 
@@ -94,4 +100,10 @@ input {
 
 a {
   color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  background: rgba(110, 255, 230, 0.22);
+  color: var(--text-strong);
 }

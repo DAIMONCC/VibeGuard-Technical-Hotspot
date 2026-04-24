@@ -51,31 +51,23 @@ app.delete('/api/watch-keywords/:id', (request, response) => {
   response.status(204).send()
 })
 
-app.post('/api/discovery-scopes', (request: Request, response: Response) => {
+app.patch('/api/watch-keywords/:id', (request: Request, response: Response) => {
   try {
-    const name = String(request.body.name || '').trim()
-    const query = String(request.body.query || '').trim()
-    const intervalMinutes = Math.max(10, Number(request.body.intervalMinutes || 30))
-    const emailTo = request.body.emailTo ? String(request.body.emailTo) : null
-    if (!name || !query) {
-      response.status(400).json({ ok: false, message: 'name and query are required' })
-      return
-    }
-    const record = repository.createDiscoveryScope(name, query, intervalMinutes, emailTo)
-    response.status(201).json({ ok: true, record })
+    const enabled = Boolean(request.body.enabled)
+    const record = repository.setWatchKeywordEnabled(Number(request.params.id), enabled)
+    response.json({ ok: true, record })
   } catch (error) {
-    sendError(response, error, 400)
+    sendError(response, error, 404)
   }
-})
-
-app.delete('/api/discovery-scopes/:id', (request, response) => {
-  repository.deleteDiscoveryScope(Number(request.params.id))
-  response.status(204).send()
 })
 
 app.post('/api/jobs/run-now', async (request, response) => {
   try {
-    const kind = (request.body.kind as 'watch' | 'scope' | 'all' | undefined) || 'all'
+    const kind = (request.body.kind as 'watch' | 'all' | undefined) || 'all'
+    if (kind !== 'watch' && kind !== 'all') {
+      response.status(400).json({ ok: false, message: 'only watch targets are supported' })
+      return
+    }
     const id = request.body.id ? Number(request.body.id) : undefined
     const summary = await runMonitor({ kind, id, dueOnly: false })
     response.json({ ok: true, summary })

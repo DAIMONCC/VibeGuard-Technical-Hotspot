@@ -75,7 +75,7 @@ config.ts 在服务初始化时完成以下工作：
 - OPENROUTER_MODEL
 - SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / SMTP_FROM
 - ALERT_EMAIL_TO
-- TWITTER_BEARER_TOKEN
+- TWITTERAPI_IO_API_KEY
 
 ## 6. 数据模型设计
 
@@ -184,7 +184,6 @@ types.ts 中的核心类型包括：
 
 - configStatus
 - watchKeywords
-- discoveryScopes
 - recentItems
 - recentRuns
 - unreadSiteNotifications
@@ -203,28 +202,13 @@ types.ts 中的核心类型包括：
 
 用途：删除关键词监控。
 
-### 8.5 POST /api/discovery-scopes
-
-用途：新增热点范围。
-
-输入：
-
-- name
-- query
-- intervalMinutes
-- emailTo
-
-### 8.6 DELETE /api/discovery-scopes/:id
-
-用途：删除热点范围。
-
-### 8.7 POST /api/jobs/run-now
+### 8.5 POST /api/jobs/run-now
 
 用途：手动触发扫描。
 
 输入：
 
-- kind: watch | scope | all
+- kind: watch | all
 - id: 可选
 
 输出：
@@ -235,7 +219,7 @@ types.ts 中的核心类型包括：
 - notified
 - errors
 
-### 8.8 POST /api/notifications/read-all
+### 8.6 POST /api/notifications/read-all
 
 用途：将站内提醒全部标记为已读。
 
@@ -249,7 +233,7 @@ types.ts 中的核心类型包括：
 - Google News：RSS 聚合，中文查询优先中文 locale。
 - Bing News：RSS 聚合，中文查询优先 cn 域名。
 - Hacker News：Algolia 搜索 API。
-- Twitter：twitter-api-v2，依赖 Bearer Token。
+- Twitter：twitterapi.io Advanced Search，使用 x-api-key 调用。
 - Google Web：HTML 搜索解析，作为补充来源。
 - 搜狗：HTML 搜索解析，用于中文内容发现。
 - B 站 / 微博：当前通过搜狗搜索结果间接覆盖，而不是直接 API 接入。

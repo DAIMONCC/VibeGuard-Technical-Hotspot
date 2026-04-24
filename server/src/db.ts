@@ -6,7 +6,6 @@ import Database from 'better-sqlite3'
 import { config } from './config.js'
 import {
   type DashboardData,
-  type DiscoveryScope,
   type HotItemRecord,
   type MonitorTarget,
   type MonitorTargetKind,
@@ -94,19 +93,6 @@ function mapWatchKeyword(row: Record<string, unknown>): WatchKeyword {
   }
 }
 
-function mapDiscoveryScope(row: Record<string, unknown>): DiscoveryScope {
-  return {
-    id: Number(row.id),
-    name: String(row.name),
-    query: String(row.query),
-    intervalMinutes: Number(row.interval_minutes),
-    emailTo: row.email_to ? String(row.email_to) : null,
-    enabled: Number(row.enabled) === 1,
-    lastCheckedAt: row.last_checked_at ? String(row.last_checked_at) : null,
-    createdAt: String(row.created_at),
-  }
-}
-
 function mapHotItem(row: Record<string, unknown>): HotItemRecord {
   return {
     id: Number(row.id),
@@ -166,23 +152,15 @@ export const repository = {
     database.prepare('DELETE FROM watch_keywords WHERE id = ?').run(id)
   },
 
-  listDiscoveryScopes(): DiscoveryScope[] {
-    const rows = database.prepare('SELECT * FROM discovery_scopes ORDER BY created_at DESC').all() as Record<string, unknown>[]
-    return rows.map(mapDiscoveryScope)
-  },
-
-  createDiscoveryScope(name: string, query: string, intervalMinutes: number, emailTo?: string | null): DiscoveryScope {
-    const result = database
-      .prepare(
-        'INSERT INTO discovery_scopes (name, query, interval_minutes, email_to) VALUES (?, ?, ?, ?)',
-      )
-      .run(name.trim(), query.trim(), intervalMinutes, emailTo?.trim() || null)
-    const row = database.prepare('SELECT * FROM discovery_scopes WHERE id = ?').get(result.lastInsertRowid) as Record<string, unknown>
-    return mapDiscoveryScope(row)
-  },
-
-  deleteDiscoveryScope(id: number): void {
-    database.prepare('DELETE FROM discovery_scopes WHERE id = ?').run(id)
+  setWatchKeywordEnabled(id: number, enabled: boolean): WatchKeyword {
+    database
+      .prepare('UPDATE watch_keywords SET enabled = ? WHERE id = ?')
+      .run(enabled ? 1 : 0, id)
+    const row = database.prepare('SELECT * FROM watch_keywords WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    if (!row) {
+      throw new Error('watch keyword not found')
+    }
+    return mapWatchKeyword(row)
   },
 
   listTargets(): MonitorTarget[] {
@@ -196,17 +174,7 @@ export const repository = {
       lastCheckedAt: item.lastCheckedAt,
     }))
 
-    const scopeTargets = this.listDiscoveryScopes().filter((item) => item.enabled).map((item) => ({
-      kind: 'scope' as const,
-      id: item.id,
-      label: item.name,
-      query: item.query,
-      intervalMinutes: item.intervalMinutes,
-      emailTo: item.emailTo,
-      lastCheckedAt: item.lastCheckedAt,
-    }))
-
-    return [...watchTargets, ...scopeTargets]
+    return watchTargets
   },
 
   upsertHotItem(input: {
@@ -340,7 +308,6 @@ export const repository = {
     return {
       configStatus,
       watchKeywords: this.listWatchKeywords(),
-      discoveryScopes: this.listDiscoveryScopes(),
       recentItems: recentItemRows.map(mapHotItem),
       recentRuns: recentRunRows.map(mapRun),
       unreadSiteNotifications: Number(unreadRow.count),

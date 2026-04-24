@@ -100,7 +100,6 @@ export interface DashboardData {
     twitterReady: boolean
   }
   watchKeywords: WatchKeyword[]
-  discoveryScopes: DiscoveryScope[]
   recentItems: HotItemRecord[]
   recentRuns: RunRecord[]
   unreadSiteNotifications: number

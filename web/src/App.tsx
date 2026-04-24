@@ -1,6 +1,9 @@
-import { startTransition, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
+import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 
 import { api, type DashboardData } from './api'
+import { Spotlight } from './components/ui/spotlight'
 import './App.css'
 
 const initialDashboard: DashboardData = {
@@ -14,7 +17,6 @@ const initialDashboard: DashboardData = {
   },
   unreadSiteNotifications: 0,
   watchKeywords: [],
-  discoveryScopes: [],
   recentItems: [],
   recentRuns: [],
 }
@@ -32,14 +34,34 @@ function formatTime(value: string | null) {
   }).format(new Date(value))
 }
 
+function runStateText(status: string) {
+  return status === 'success' ? '正常' : '失败'
+}
+
+function BellIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 fill-none stroke-current stroke-[1.8]">
+      <path d="M12 3.5a4 4 0 0 0-4 4v1.1c0 1.4-.4 2.8-1.2 3.9l-1.3 1.9c-.5.7 0 1.6.9 1.6h11.2c.9 0 1.4-.9.9-1.6l-1.3-1.9A6.83 6.83 0 0 1 16 8.6V7.5a4 4 0 0 0-4-4Z" />
+      <path d="M9.8 18.5a2.5 2.5 0 0 0 4.4 0" />
+    </svg>
+  )
+}
+
+type WatchKeywordItem = DashboardData['watchKeywords'][number]
+type FeedSortKey = 'time' | 'urgency' | 'authenticity' | 'relevance'
+type FeedSortDirection = 'asc' | 'desc'
+
 function App() {
   const [dashboard, setDashboard] = useState(initialDashboard)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [feedFilter, setFeedFilter] = useState('')
+  const [feedSort, setFeedSort] = useState<FeedSortKey>('time')
+  const [feedSortDirection, setFeedSortDirection] = useState<FeedSortDirection>('desc')
+  const [notificationOpen, setNotificationOpen] = useState(false)
   const [keywordForm, setKeywordForm] = useState({ keyword: '', intervalMinutes: 15, emailTo: '' })
-  const [scopeForm, setScopeForm] = useState({ name: '', query: '', intervalMinutes: 30, emailTo: '' })
+  const notificationAnchorRef = useRef<HTMLDivElement | null>(null)
   const deferredFilter = useDeferredValue(feedFilter)
 
   const filteredItems = useMemo(() => {
@@ -55,6 +77,55 @@ function App() {
         .includes(keyword),
     )
   }, [dashboard.recentItems, deferredFilter])
+
+  const sortedFilteredItems = useMemo(() => {
+    const scoreAccessor: Record<FeedSortKey, (item: DashboardData['recentItems'][number]) => number> = {
+      time: (item) => new Date(item.createdAt).getTime(),
+      urgency: (item) => item.urgency,
+      authenticity: (item) => item.authenticityScore,
+      relevance: (item) => item.relevanceScore,
+    }
+
+    const getScore = scoreAccessor[feedSort]
+    const directionFactor = feedSortDirection === 'desc' ? -1 : 1
+
+    return [...filteredItems].sort((left, right) => {
+      const scoreGap = (getScore(left) - getScore(right)) * directionFactor
+      if (scoreGap !== 0) {
+        return scoreGap
+      }
+
+      return new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+    })
+  }, [feedSort, feedSortDirection, filteredItems])
+
+  const urgentItems = useMemo(
+    () => dashboard.recentItems.filter((item) => item.urgency >= 70).slice(0, 3),
+    [dashboard.recentItems],
+  )
+  const unreadNotifications = useMemo(
+    () => dashboard.recentItems.filter((item) => !item.siteRead).slice(0, 8),
+    [dashboard.recentItems],
+  )
+  const todayNewCount = useMemo(() => {
+    const today = new Date()
+    const year = today.getFullYear()
+    const month = today.getMonth()
+    const date = today.getDate()
+
+    return dashboard.recentItems.filter((item) => {
+      const createdAt = new Date(item.createdAt)
+      return (
+        createdAt.getFullYear() === year &&
+        createdAt.getMonth() === month &&
+        createdAt.getDate() === date
+      )
+    }).length
+  }, [dashboard.recentItems])
+  const activeWatchKeywords = useMemo(
+    () => dashboard.watchKeywords.filter((item) => item.enabled),
+    [dashboard.watchKeywords],
+  )
 
   async function refreshDashboard(showBusy = false) {
     if (showBusy) {
@@ -91,6 +162,32 @@ function App() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!notificationOpen) {
+      return
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      if (!notificationAnchorRef.current?.contains(event.target as Node)) {
+        setNotificationOpen(false)
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setNotificationOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [notificationOpen])
+
   async function handleCreateKeyword(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true)
@@ -102,22 +199,6 @@ function App() {
       await refreshDashboard()
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '添加关键词失败')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleCreateScope(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setBusy(true)
-    setMessage('')
-    try {
-      await api.createDiscoveryScope(scopeForm)
-      setScopeForm({ name: '', query: '', intervalMinutes: 30, emailTo: '' })
-      setMessage('热点范围已添加。')
-      await refreshDashboard()
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '添加范围失败')
     } finally {
       setBusy(false)
     }
@@ -147,10 +228,10 @@ function App() {
     }
   }
 
-  async function handleDeleteScope(id: number) {
+  async function handleToggleKeyword(id: number, enabled: boolean) {
     setBusy(true)
     try {
-      await api.deleteDiscoveryScope(id)
+      await api.setWatchKeywordEnabled(id, enabled)
       await refreshDashboard()
     } finally {
       setBusy(false)
@@ -161,6 +242,7 @@ function App() {
     setBusy(true)
     try {
       await api.markAllRead()
+      setNotificationOpen(false)
       await refreshDashboard()
     } finally {
       setBusy(false)
@@ -168,240 +250,697 @@ function App() {
   }
 
   return (
-    <main className="app-shell">
-      <section className="hero-panel">
-        <div className="hero-copy">
-          <p className="eyebrow">YD HOT MONITOR / 信号台</p>
-          <h1>让热点自己来找你，不再靠手搜吃瓜。</h1>
-          <p className="hero-text">
-            系统会从网页搜索、Google News、Hacker News 和 Twitter 多源搜集候选内容，交给 OpenRouter 进行真伪和相关性判定，再把值得看的信号推到你的监控台和邮箱。
-          </p>
-        </div>
-
-        <div className="hero-metrics">
-          <div className="metric-card accent">
-            <span>未读站内提醒</span>
-            <strong>{dashboard.unreadSiteNotifications}</strong>
-          </div>
-          <div className="metric-card">
-            <span>关键词监控</span>
-            <strong>{dashboard.watchKeywords.length}</strong>
-          </div>
-          <div className="metric-card">
-            <span>热点范围</span>
-            <strong>{dashboard.discoveryScopes.length}</strong>
-          </div>
-        </div>
-      </section>
-
-      <section className="status-ribbon">
-        <div className={`status-pill ${dashboard.configStatus.openRouterMode}`}>
-          AI 识别 {dashboard.configStatus.openRouterMode === 'ready' ? '可用' : dashboard.configStatus.openRouterMode === 'degraded' ? '降级中' : '待配置'}
-        </div>
-        <div className={`status-pill ${dashboard.configStatus.smtpReady ? 'ready' : 'missing'}`}>
-          邮件通知 {dashboard.configStatus.smtpReady ? '已接通' : '待配置'}
-        </div>
-        <div className={`status-pill ${dashboard.configStatus.twitterReady ? 'ready' : 'warning'}`}>
-          Twitter {dashboard.configStatus.twitterReady ? '已接通' : '未配置，仍会使用其他来源'}
-        </div>
-        <button className="ghost-button" onClick={handleRunNow} disabled={busy || loading}>
-          {busy ? '扫描中...' : '立即扫描'}
-        </button>
-        <button className="ghost-button" onClick={handleMarkAllRead} disabled={busy || loading}>
-          标记全部已读
-        </button>
-      </section>
-
-      {dashboard.configStatus.openRouterMessage ? (
-        <div className={`message-bar ${dashboard.configStatus.openRouterMode === 'degraded' ? 'warning' : ''}`}>
-          {dashboard.configStatus.openRouterMessage}
-        </div>
-      ) : null}
-
-      {message ? <div className="message-bar">{message}</div> : null}
-
-      <section className="control-grid">
-        <aside className="panel control-panel">
-          <div className="panel-header">
-            <p className="panel-kicker">精准监控</p>
-            <h2>关键词告警</h2>
-          </div>
-          <form className="stack-form" onSubmit={handleCreateKeyword}>
-            <label>
-              关键词
-              <input
-                value={keywordForm.keyword}
-                onChange={(event) => setKeywordForm((current) => ({ ...current, keyword: event.target.value }))}
-                placeholder="比如：GPT-5、Claude Code、Cursor"
-              />
-            </label>
-            <label>
-              扫描频率（分钟）
-              <input
-                type="number"
-                min={5}
-                value={keywordForm.intervalMinutes}
-                onChange={(event) =>
-                  setKeywordForm((current) => ({ ...current, intervalMinutes: Number(event.target.value) }))
-                }
-              />
-            </label>
-            <label>
-              邮件接收人（可选）
-              <input
-                value={keywordForm.emailTo}
-                onChange={(event) => setKeywordForm((current) => ({ ...current, emailTo: event.target.value }))}
-                placeholder="为空则使用全局 ALERT_EMAIL_TO"
-              />
-            </label>
-            <button className="primary-button" disabled={busy}>添加关键词</button>
-          </form>
-
-          <div className="mini-list">
-            {dashboard.watchKeywords.map((item) => (
-              <article key={item.id} className="mini-card">
-                <div>
-                  <strong>{item.keyword}</strong>
-                  <span>{item.intervalMinutes} 分钟一次</span>
-                </div>
-                <button className="text-button" onClick={() => void handleDeleteKeyword(item.id)}>
-                  删除
-                </button>
-              </article>
-            ))}
-            {dashboard.watchKeywords.length === 0 ? <p className="empty-copy">先添加你最怕错过的专属关键词。</p> : null}
-          </div>
-        </aside>
-
-        <section className="panel feed-panel">
-          <div className="panel-header inline">
-            <div>
-              <p className="panel-kicker">热点主航道</p>
-              <h2>AI 过滤后的信号流</h2>
+    <main className="app-shell pb-10 text-[var(--text-soft)]">
+      <section className="hero-monitor border-b border-white/8">
+        <Spotlight className="hidden md:block" />
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <div className="hero-topbar mb-8 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="hero-brand flex items-center gap-3">
+              <div>
+                <p className="micro-label">YD--VibeGuard</p>
+                <p className="mt-1 text-sm text-[var(--text-soft)]">技术热点智溯助手</p>
+              </div>
             </div>
+
+            <div className="hero-toolbar flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-end">
+              <div className="topbar-shell flex flex-wrap items-center gap-2 rounded-full border border-white/8 bg-white/[0.03] p-2 backdrop-blur">
+                <NavLink
+                  to="/"
+                  end
+                  className={({ isActive }) => `nav-pill rounded-full px-4 py-2 text-sm ${isActive ? 'active' : ''}`}
+                >
+                  热点监控
+                </NavLink>
+                <NavLink
+                  to="/keywords"
+                  className={({ isActive }) => `nav-pill rounded-full px-4 py-2 text-sm ${isActive ? 'active' : ''}`}
+                >
+                  关键词告警
+                </NavLink>
+                <NavLink
+                  to="/tasks"
+                  className={({ isActive }) => `nav-pill rounded-full px-4 py-2 text-sm ${isActive ? 'active' : ''}`}
+                >
+                  最近任务
+                </NavLink>
+              </div>
+
+              <div className="hero-actions flex items-center gap-2 self-start xl:self-auto">
+                <div ref={notificationAnchorRef} className="notification-anchor relative">
+                  <button
+                    className="notification-trigger relative inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 text-[var(--text-strong)] transition hover:-translate-y-0.5"
+                    onClick={() => setNotificationOpen((current) => !current)}
+                    aria-label="查看站内通知"
+                    type="button"
+                  >
+                    <BellIcon />
+                    {dashboard.unreadSiteNotifications > 0 ? (
+                      <span className="notification-badge absolute -right-1 -top-1 min-w-5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none">
+                        {dashboard.unreadSiteNotifications}
+                      </span>
+                    ) : null}
+                  </button>
+
+                  {notificationOpen ? (
+                    <motion.div
+                      initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ duration: 0.18, ease: 'easeOut' }}
+                      className="notification-panel rounded-[28px] p-5"
+                    >
+                      <div className="notification-panel-header flex items-start justify-between gap-3">
+                        <div>
+                          <p className="micro-label">Site notifications</p>
+                          <h2 className="mt-3">站内通知</h2>
+                          <div className="notification-summary mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs">
+                            <span className="notification-summary-dot" aria-hidden="true" />
+                            <span>{unreadNotifications.length} 条未读信号</span>
+                          </div>
+                        </div>
+                        <button
+                          className="notification-action rounded-full px-3 py-2 text-xs text-[var(--text-strong)] transition disabled:opacity-60"
+                          onClick={handleMarkAllRead}
+                          disabled={busy || dashboard.unreadSiteNotifications === 0}
+                          type="button"
+                        >
+                          全部已读
+                        </button>
+                      </div>
+
+                      <div className="mt-4 space-y-3">
+                        {unreadNotifications.length > 0 ? (
+                          unreadNotifications.map((item) => (
+                            <article key={item.id} className="notification-item rounded-[22px] p-4">
+                              <div className="notification-item-glow" aria-hidden="true" />
+                              <div className="notification-item-head flex items-center gap-2 text-xs text-[var(--text-dim)]">
+                                <span className="notification-unread-dot" aria-hidden="true" />
+                                <span className="source-chip rounded-full px-3 py-1.5 text-[11px] text-[var(--text-strong)]">{item.source}</span>
+                                <span className="notification-time">{formatTime(item.createdAt)}</span>
+                              </div>
+                              <div className="mt-3 text-sm font-semibold leading-6 text-[var(--text-strong)]">{item.title}</div>
+                              <p className="mt-2 text-sm leading-6 text-[var(--text-soft)]">{item.summary}</p>
+                              <a href={item.url} target="_blank" rel="noreferrer" className="notification-link mt-3 inline-flex items-center gap-2 text-sm">
+                                查看原文
+                              </a>
+                            </article>
+                          ))
+                        ) : (
+                          <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">当前没有未读站内通知。</div>
+                        )}
+                      </div>
+                    </motion.div>
+                  ) : null}
+                </div>
+
+                <button
+                  className="action-primary rounded-full px-5 py-2.5 text-sm font-semibold transition hover:-translate-y-0.5 disabled:opacity-60"
+                  onClick={handleRunNow}
+                  disabled={busy || loading}
+                >
+                  {busy ? '扫描中...' : '立即扫描'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid items-center gap-6 lg:grid-cols-[1.15fr_0.85fr] lg:gap-10">
+            <motion.div
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.55, ease: 'easeOut' }}
+              className="relative"
+            >
+              <div className="hero-copy-shell rounded-[32px] p-6 md:p-8">
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="micro-label">Signal-first workflow</p>
+                  <span className="hero-copy-badge rounded-full px-3 py-1.5 text-xs text-[var(--text-strong)]">Local AI Monitor</span>
+                </div>
+                <div className="hero-title-wrap mt-5">
+                  <h1 className="hero-title max-w-none">
+                    <span className="hero-title-line block">重要热点</span>
+                    <span className="hero-title-line hero-title-emphasis block">直接提上来</span>
+                  </h1>
+                </div>
+                <div className="mt-6 flex flex-wrap gap-2">
+                  <span className="hero-token rounded-full px-3 py-2 text-xs">本地优先</span>
+                  <span className="hero-token rounded-full px-3 py-2 text-xs">多源采集</span>
+                  <span className="hero-token rounded-full px-3 py-2 text-xs">AI 筛选</span>
+                </div>
+              </div>
+
+              {message ? (
+                <div className="mt-4 rounded-2xl border border-[rgba(110,255,230,0.18)] bg-[rgba(110,255,230,0.08)] px-4 py-3 text-sm text-[var(--text-strong)]">
+                  {message}
+                </div>
+              ) : null}
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, ease: 'easeOut', delay: 0.05 }}
+              className="panel-surface hero-radar rounded-[32px] p-6"
+            >
+              <div className="hero-grid" />
+              <div className="hero-scanline" />
+              <div className="relative z-10 flex h-full flex-col justify-between">
+                <div className="hero-radar-kicker rounded-full border border-white/10 bg-white/[0.05] px-4 py-2 text-center text-xs text-[var(--text-dim)]">
+                  Live signal topology
+                </div>
+
+                <div className="relative mt-6 h-56">
+                  <div className="signal-trace left-[18%] top-[36%] w-[42%] rotate-[18deg]" />
+                  <div className="signal-trace left-[28%] top-[48%] w-[34%] -rotate-[12deg]" />
+                  <div className="signal-trace left-[42%] top-[62%] w-[22%] -rotate-[42deg]" />
+                  <div className="signal-node left-[16%] top-[34%]" />
+                  <div className="signal-node warm left-[58%] top-[46%]" />
+                  <div className="signal-node left-[46%] top-[66%]" />
+                  <div className="signal-node warm left-[68%] top-[24%]" />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
+                    <div className="text-xs text-[var(--text-dim)]">未读站内通知</div>
+                    <div className="mono-metric mt-2 text-2xl text-[var(--text-strong)]">{dashboard.unreadSiteNotifications}</div>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
+                    <div className="text-xs text-[var(--text-dim)]">启用中的监控词</div>
+                    <div className="mono-metric mt-2 text-2xl text-[var(--text-strong)]">{activeWatchKeywords.length}</div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </section>
+
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <HomePage
+              dashboard={dashboard}
+              loading={loading}
+              filteredItems={sortedFilteredItems}
+              feedFilter={feedFilter}
+              setFeedFilter={setFeedFilter}
+              feedSort={feedSort}
+              setFeedSort={setFeedSort}
+              feedSortDirection={feedSortDirection}
+              setFeedSortDirection={setFeedSortDirection}
+              todayNewCount={todayNewCount}
+              urgentItemCount={urgentItems.length}
+            />
+          }
+        />
+        <Route
+          path="/keywords"
+          element={
+            <KeywordsPage
+              dashboard={dashboard}
+              loading={loading}
+              busy={busy}
+              keywordForm={keywordForm}
+              setKeywordForm={setKeywordForm}
+              handleCreateKeyword={handleCreateKeyword}
+              handleDeleteKeyword={handleDeleteKeyword}
+              handleToggleKeyword={handleToggleKeyword}
+            />
+          }
+        />
+        <Route path="/tasks" element={<TasksPage dashboard={dashboard} loading={loading} />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </main>
+  )
+}
+
+type HomePageProps = {
+  dashboard: DashboardData
+  loading: boolean
+  filteredItems: DashboardData['recentItems']
+  feedFilter: string
+  setFeedFilter: React.Dispatch<React.SetStateAction<string>>
+  feedSort: FeedSortKey
+  setFeedSort: React.Dispatch<React.SetStateAction<FeedSortKey>>
+  feedSortDirection: FeedSortDirection
+  setFeedSortDirection: React.Dispatch<React.SetStateAction<FeedSortDirection>>
+  todayNewCount: number
+  urgentItemCount: number
+}
+
+function HomePage({
+  dashboard,
+  loading,
+  filteredItems,
+  feedFilter,
+  setFeedFilter,
+  feedSort,
+  setFeedSort,
+  feedSortDirection,
+  setFeedSortDirection,
+  todayNewCount,
+  urgentItemCount,
+}: HomePageProps) {
+  const sortOptions: Array<{ key: FeedSortKey; label: string }> = [
+    { key: 'time', label: '按时间' },
+    { key: 'urgency', label: '按紧急性' },
+    { key: 'authenticity', label: '按真实性' },
+    { key: 'relevance', label: '按相关性' },
+  ]
+
+  return (
+    <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <section className="panel-surface rounded-[28px] p-5 lg:p-6">
+        <div className="flex flex-col gap-3 border-b border-white/8 pb-5 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="micro-label">Signal stream</p>
+            <h2 className="mt-3">AI 过滤后的高价值信号流</h2>
+          </div>
+          <div className="score-pill rounded-[18px] px-4 py-3 text-center md:min-w-[140px]">
+            <strong>{filteredItems.length}</strong>
+            <span className="text-xs text-[var(--text-dim)]">当前可见</span>
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-[24px] border border-white/8 bg-white/[0.03] p-5 backdrop-blur-xl">
+          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <div>
+              <p className="micro-label">Research pulse</p>
+              <h3 className="mt-3 text-[var(--text-strong)]">把高噪声信息源，压缩成一眼能判断的雷达。</h3>
+            </div>
+          </div>
+
+          <div className="hero-metric-grid mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <article className="hero-metric-card hero-metric-card-signal rounded-[22px] p-4">
+              <p className="text-xs tracking-[0.18em] text-[var(--text-dim)]">总热点数量</p>
+              <div className="mono-metric mt-3 text-3xl text-[var(--text-strong)]">{dashboard.recentItems.length}</div>
+            </article>
+            <article className="hero-metric-card hero-metric-card-accent rounded-[22px] p-4">
+              <p className="text-xs tracking-[0.18em] text-[var(--text-dim)]">今日新增数量</p>
+              <div className="mono-metric mt-3 text-3xl text-[var(--text-strong)]">{todayNewCount}</div>
+            </article>
+            <article className="hero-metric-card hero-metric-card-warm rounded-[22px] p-4">
+              <p className="text-xs tracking-[0.18em] text-[var(--text-dim)]">紧急热点数量</p>
+              <div className="mono-metric mt-3 text-3xl text-[var(--text-strong)]">{urgentItemCount}</div>
+            </article>
+            <article className="hero-metric-card hero-metric-card-neutral rounded-[22px] p-4">
+              <p className="text-xs tracking-[0.18em] text-[var(--text-dim)]">监控词数量</p>
+              <div className="mono-metric mt-3 text-3xl text-[var(--text-strong)]">{dashboard.watchKeywords.length}</div>
+            </article>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
+          <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4 backdrop-blur">
+            <label className="micro-label block">快速筛选热点流</label>
             <input
-              className="feed-filter"
+              className="field-shell mt-3 w-full rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none ring-0 placeholder:text-[var(--text-dim)]"
               value={feedFilter}
               onChange={(event) => setFeedFilter(event.target.value)}
-              placeholder="过滤标题、来源、摘要"
+              placeholder="按标题、来源、摘要或判断理由过滤"
             />
           </div>
 
-          {loading ? <p className="empty-copy">正在加载监控台...</p> : null}
+          <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4 backdrop-blur xl:min-w-[320px]">
+            <div className="micro-label">排序方式</div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {sortOptions.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  onClick={() => setFeedSort(option.key)}
+                  className={`sort-chip rounded-full px-4 py-2 text-sm transition ${feedSort === option.key ? 'active' : ''}`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
 
-          <div className="feed-list">
-            {filteredItems.map((item) => (
-              <article key={item.id} className={`feed-card ${item.siteRead ? '' : 'unread'}`}>
-                <div className="feed-topline">
-                  <span className="source-badge">{item.source}</span>
-                  <span className="query-chip">{item.queryKind === 'watch' ? '关键词' : '范围'} / {item.queryLabel}</span>
-                  <span className="timestamp">{formatTime(item.publishedAt || item.createdAt)}</span>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setFeedSortDirection('desc')}
+                className={`sort-chip rounded-full px-4 py-2 text-sm transition ${feedSortDirection === 'desc' ? 'active' : ''}`}
+              >
+                降序
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedSortDirection('asc')}
+                className={`sort-chip rounded-full px-4 py-2 text-sm transition ${feedSortDirection === 'asc' ? 'active' : ''}`}
+              >
+                升序
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-5 space-y-4">
+          {loading ? <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">正在同步监控台数据...</div> : null}
+
+          {filteredItems.map((item, index) => (
+            <motion.article
+              key={item.id}
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.32, delay: Math.min(index * 0.04, 0.18) }}
+              className={`feed-card rounded-[26px] p-5 ${item.siteRead ? '' : 'unread'}`}
+            >
+              <div className="relative z-10">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="source-chip rounded-full px-3 py-1.5 text-xs font-medium text-[var(--text-strong)]">{item.source}</span>
+                  <span className="kind-chip rounded-full px-3 py-1.5 text-xs text-[var(--text-soft)]">{item.queryLabel}</span>
+                  <span className="ml-auto text-xs text-[var(--text-dim)]">{formatTime(item.createdAt)}</span>
                 </div>
-                <h3>{item.title}</h3>
-                <p className="summary">{item.summary}</p>
-                <p className="snippet">{item.snippet}</p>
-                <div className="score-row">
-                  <span>相关 {item.relevanceScore}</span>
-                  <span>真实 {item.authenticityScore}</span>
-                  <span>紧急 {item.urgency}</span>
-                  <span>置信 {item.confidence}</span>
+
+                <h3 className="mt-4 text-xl tracking-[-0.03em] text-[var(--text-strong)]">{item.title}</h3>
+                <p className="mt-3 text-base leading-7 text-[var(--text-strong)]">{item.summary}</p>
+                <p className="mt-3 text-sm leading-7 text-[var(--text-soft)]">{item.snippet}</p>
+
+                <div className="mt-4 grid gap-2 sm:grid-cols-4">
+                  <div className="score-pill rounded-[18px] px-3 py-2">
+                    <div className="text-xs text-[var(--text-dim)]">相关</div>
+                    <strong>{item.relevanceScore}</strong>
+                  </div>
+                  <div className="score-pill rounded-[18px] px-3 py-2">
+                    <div className="text-xs text-[var(--text-dim)]">真实</div>
+                    <strong>{item.authenticityScore}</strong>
+                  </div>
+                  <div className="score-pill rounded-[18px] px-3 py-2">
+                    <div className="text-xs text-[var(--text-dim)]">紧急</div>
+                    <strong>{item.urgency}</strong>
+                  </div>
+                  <div className="score-pill rounded-[18px] px-3 py-2">
+                    <div className="text-xs text-[var(--text-dim)]">置信</div>
+                    <strong>{item.confidence}</strong>
+                  </div>
                 </div>
-                <p className="reason">{item.reason}</p>
-                <div className="feed-actions">
-                  <div className="tag-row">
+
+                <div className="mt-4 rounded-[20px] border border-white/8 bg-white/[0.03] p-4 text-sm leading-7 text-[var(--text-soft)]">
+                  {item.reason}
+                </div>
+
+                <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                  <div className="flex flex-wrap gap-2">
                     {item.tags.map((tag) => (
-                      <span key={`${item.id}-${tag}`} className="tag">#{tag}</span>
+                      <span key={`${item.id}-${tag}`} className="signal-tag rounded-full px-3 py-1.5 text-xs text-[var(--text-soft)]">
+                        #{tag}
+                      </span>
                     ))}
                   </div>
-                  <a href={item.url} target="_blank" rel="noreferrer">
+
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center rounded-full border border-[rgba(110,255,230,0.2)] bg-[rgba(110,255,230,0.08)] px-4 py-2 text-sm font-medium text-[var(--text-strong)] transition hover:-translate-y-0.5"
+                  >
                     查看原文
                   </a>
                 </div>
-              </article>
-            ))}
-            {!loading && filteredItems.length === 0 ? <p className="empty-copy">还没有命中的热点信号。先添加监控词或手动触发一次扫描。</p> : null}
+              </div>
+            </motion.article>
+          ))}
+
+          {!loading && filteredItems.length === 0 ? (
+            <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">
+              还没有命中的热点信号。先去关键词告警页添加监控词，或者立刻触发一次扫描。
+            </div>
+          ) : null}
+        </div>
+      </section>
+    </section>
+  )
+}
+
+type KeywordsPageProps = {
+  dashboard: DashboardData
+  loading: boolean
+  busy: boolean
+  keywordForm: {
+    keyword: string
+    intervalMinutes: number
+    emailTo: string
+  }
+  setKeywordForm: React.Dispatch<React.SetStateAction<{ keyword: string; intervalMinutes: number; emailTo: string }>>
+  handleCreateKeyword: (event: React.FormEvent<HTMLFormElement>) => Promise<void>
+  handleDeleteKeyword: (id: number) => Promise<void>
+  handleToggleKeyword: (id: number, enabled: boolean) => Promise<void>
+}
+
+function KeywordsPage({
+  dashboard,
+  loading,
+  busy,
+  keywordForm,
+  setKeywordForm,
+  handleCreateKeyword,
+  handleDeleteKeyword,
+  handleToggleKeyword,
+}: KeywordsPageProps) {
+  const recommendedIntervals = [5, 15, 30, 60]
+  const activeCount = dashboard.watchKeywords.filter((item) => item.enabled).length
+  const pausedCount = dashboard.watchKeywords.length - activeCount
+
+  return (
+    <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(340px,0.75fr)]">
+        <section className="panel-surface rounded-[28px] p-6">
+          <div className="flex flex-col gap-3 border-b border-white/8 pb-5 md:flex-row md:items-end md:justify-between">
+            <div>
+              <p className="micro-label">Keyword alerts</p>
+              <h2 className="mt-3">关键词告警配置</h2>
+            </div>
+            <div className="grid grid-cols-3 gap-3 md:min-w-[360px]">
+              <div className="score-pill rounded-[18px] px-3 py-2 text-center">
+                <strong>{dashboard.watchKeywords.length}</strong>
+                <span className="text-xs text-[var(--text-dim)]">全部</span>
+              </div>
+              <div className="score-pill rounded-[18px] px-3 py-2 text-center">
+                <strong>{activeCount}</strong>
+                <span className="text-xs text-[var(--text-dim)]">启用</span>
+              </div>
+              <div className="score-pill rounded-[18px] px-3 py-2 text-center">
+                <strong>{pausedCount}</strong>
+                <span className="text-xs text-[var(--text-dim)]">暂停</span>
+              </div>
+            </div>
           </div>
+
+          <form className="mt-6 space-y-5" onSubmit={handleCreateKeyword}>
+            <div className="compact-card rounded-[24px] p-5">
+              <p className="micro-label">Step 1</p>
+              <h3 className="mt-3 text-[var(--text-strong)]">关键词选择</h3>
+              <label className="mt-4 grid gap-2 text-sm text-[var(--text-soft)]">
+                监控关键词
+                <input
+                  className="field-shell rounded-2xl px-4 py-3 text-[var(--text-strong)] outline-none placeholder:text-[var(--text-dim)]"
+                  value={keywordForm.keyword}
+                  onChange={(event) => setKeywordForm((current) => ({ ...current, keyword: event.target.value }))}
+                  placeholder="例如 GPT-5、Claude Code、Cursor"
+                />
+              </label>
+            </div>
+
+            <div className="compact-card rounded-[24px] p-5">
+              <p className="micro-label">Step 2</p>
+              <h3 className="mt-3 text-[var(--text-strong)]">频率选择</h3>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {recommendedIntervals.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`rounded-full border px-4 py-2 text-sm transition ${keywordForm.intervalMinutes === value ? 'border-[rgba(110,255,230,0.3)] bg-[rgba(110,255,230,0.1)] text-[var(--text-strong)]' : 'border-white/10 bg-white/[0.03] text-[var(--text-soft)] hover:border-white/20 hover:text-[var(--text-strong)]'}`}
+                    onClick={() => setKeywordForm((current) => ({ ...current, intervalMinutes: value }))}
+                  >
+                    每 {value} 分钟
+                  </button>
+                ))}
+              </div>
+              <label className="mt-4 grid gap-2 text-sm text-[var(--text-soft)]">
+                自定义频率（分钟）
+                <input
+                  className="field-shell rounded-2xl px-4 py-3 text-[var(--text-strong)] outline-none"
+                  type="number"
+                  min={5}
+                  value={keywordForm.intervalMinutes}
+                  onChange={(event) => setKeywordForm((current) => ({ ...current, intervalMinutes: Number(event.target.value) }))}
+                />
+              </label>
+            </div>
+
+            <div className="compact-card rounded-[24px] p-5">
+              <p className="micro-label">Step 3</p>
+              <h3 className="mt-3 text-[var(--text-strong)]">邮件选择</h3>
+              <label className="mt-4 grid gap-2 text-sm text-[var(--text-soft)]">
+                邮件接收人（可选）
+                <input
+                  className="field-shell rounded-2xl px-4 py-3 text-[var(--text-strong)] outline-none placeholder:text-[var(--text-dim)]"
+                  value={keywordForm.emailTo}
+                  onChange={(event) => setKeywordForm((current) => ({ ...current, emailTo: event.target.value }))}
+                  placeholder="为空则使用全局 ALERT_EMAIL_TO"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <button className="action-primary rounded-2xl px-5 py-3 text-sm font-semibold transition hover:-translate-y-0.5 disabled:opacity-60 md:ml-auto" disabled={busy}>
+                添加关键词
+              </button>
+            </div>
+          </form>
         </section>
 
-        <aside className="panel side-panel">
-          <div className="panel-header">
-            <p className="panel-kicker">探索模式</p>
-            <h2>热点范围发现</h2>
-          </div>
-          <form className="stack-form" onSubmit={handleCreateScope}>
-            <label>
-              范围名称
-              <input
-                value={scopeForm.name}
-                onChange={(event) => setScopeForm((current) => ({ ...current, name: event.target.value }))}
-                placeholder="比如：AI 编程"
-              />
-            </label>
-            <label>
-              搜索表达式
-              <input
-                value={scopeForm.query}
-                onChange={(event) => setScopeForm((current) => ({ ...current, query: event.target.value }))}
-                placeholder="比如：AI coding tools OR coding agent"
-              />
-            </label>
-            <label>
-              扫描频率（分钟）
-              <input
-                type="number"
-                min={10}
-                value={scopeForm.intervalMinutes}
-                onChange={(event) =>
-                  setScopeForm((current) => ({ ...current, intervalMinutes: Number(event.target.value) }))
-                }
-              />
-            </label>
-            <label>
-              邮件接收人（可选）
-              <input
-                value={scopeForm.emailTo}
-                onChange={(event) => setScopeForm((current) => ({ ...current, emailTo: event.target.value }))}
-                placeholder="可为单独范围定向发送"
-              />
-            </label>
-            <button className="primary-button" disabled={busy}>添加范围</button>
-          </form>
+        <aside className="space-y-6">
+          <section className="panel-surface rounded-[28px] p-5">
+            <p className="micro-label">Current watchlist</p>
+            <h2 className="mt-3">已配置关键词</h2>
 
-          <div className="mini-list compact">
-            {dashboard.discoveryScopes.map((item) => (
-              <article key={item.id} className="mini-card vertical">
-                <div>
-                  <strong>{item.name}</strong>
-                  <span>{item.query}</span>
-                  <small>上次检查：{formatTime(item.lastCheckedAt)}</small>
-                </div>
-                <button className="text-button" onClick={() => void handleDeleteScope(item.id)}>
-                  删除
-                </button>
-              </article>
-            ))}
-            {dashboard.discoveryScopes.length === 0 ? <p className="empty-copy">给系统一个主题范围，它会自动搜集同类热点。</p> : null}
-          </div>
+            <div className="mt-5 space-y-3">
+              {loading ? <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">正在同步关键词列表...</div> : null}
 
-          <div className="run-history">
-            <div className="panel-header small-gap">
-              <p className="panel-kicker">运行轨迹</p>
-              <h2>最近任务</h2>
+              {!loading && dashboard.watchKeywords.length === 0 ? (
+                <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">还没有配置关键词。先在左侧完成第一条告警策略。</div>
+              ) : null}
+
+              {dashboard.watchKeywords.map((item) => (
+                <KeywordCard
+                  key={item.id}
+                  item={item}
+                  busy={busy}
+                  onDelete={handleDeleteKeyword}
+                  onToggle={handleToggleKeyword}
+                />
+              ))}
             </div>
-            {dashboard.recentRuns.map((run) => (
-              <article key={run.id} className="run-card">
-                <div className="run-head">
-                  <strong>{run.targetLabel}</strong>
-                  <span className={`run-state ${run.status}`}>{run.status}</span>
-                </div>
-                <p>{run.resultCount} 候选 / {run.insertedCount} 入库 / {run.notifiedCount} 邮件</p>
-                <small>{formatTime(run.startedAt)} {run.error ? `· ${run.error}` : ''}</small>
-              </article>
-            ))}
-          </div>
+          </section>
         </aside>
-      </section>
-    </main>
+      </div>
+    </section>
+  )
+}
+
+function KeywordCard({
+  item,
+  busy,
+  onDelete,
+  onToggle,
+}: {
+  item: WatchKeywordItem
+  busy: boolean
+  onDelete: (id: number) => Promise<void>
+  onToggle: (id: number, enabled: boolean) => Promise<void>
+}) {
+  return (
+    <article className="compact-card rounded-[22px] p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <strong className="block text-[var(--text-strong)]">{item.keyword}</strong>
+            <span className={`rounded-full px-3 py-1 text-[11px] ${item.enabled ? 'border border-[rgba(110,255,230,0.24)] bg-[rgba(110,255,230,0.1)] text-[var(--text-strong)]' : 'border border-white/10 bg-white/[0.04] text-[var(--text-soft)]'}`}>
+              {item.enabled ? '已启用' : '已暂停'}
+            </span>
+          </div>
+          <div className="mt-3 grid gap-2 text-sm text-[var(--text-soft)] sm:grid-cols-2">
+            <span>频率：每 {item.intervalMinutes} 分钟</span>
+            <span>上次检查：{formatTime(item.lastCheckedAt)}</span>
+            <span className="sm:col-span-2">邮件：{item.emailTo || '使用全局告警邮箱'}</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          aria-pressed={item.enabled}
+          disabled={busy}
+          onClick={() => void onToggle(item.id, !item.enabled)}
+          className={`relative inline-flex h-8 w-14 items-center rounded-full border transition disabled:opacity-60 ${item.enabled ? 'border-[rgba(110,255,230,0.28)] bg-[rgba(110,255,230,0.14)]' : 'border-white/10 bg-white/[0.06]'}`}
+        >
+          <span
+            className={`mx-1 h-6 w-6 rounded-full bg-[var(--text-strong)] shadow-[0_8px_20px_rgba(0,0,0,0.28)] transition-transform ${item.enabled ? 'translate-x-6' : 'translate-x-0'}`}
+          />
+        </button>
+      </div>
+
+      <div className="mt-4 flex justify-end">
+        <button
+          type="button"
+          className="rounded-full border border-white/10 px-3 py-1.5 text-xs text-[var(--text-strong)] transition hover:border-[rgba(255,154,98,0.4)] disabled:opacity-60"
+          disabled={busy}
+          onClick={() => void onDelete(item.id)}
+        >
+          删除
+        </button>
+      </div>
+    </article>
+  )
+}
+
+function TasksPage({ dashboard, loading }: { dashboard: DashboardData; loading: boolean }) {
+  return (
+    <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <div className="panel-surface rounded-[28px] p-6">
+        <div className="flex flex-col gap-3 border-b border-white/8 pb-5 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="micro-label">Run history</p>
+            <h2 className="mt-3">最近任务</h2>
+          </div>
+          <div className="grid grid-cols-2 gap-3 md:min-w-[280px]">
+            <div className="score-pill rounded-[18px] px-3 py-2 text-center">
+              <strong>{dashboard.recentRuns.length}</strong>
+              <span className="text-xs text-[var(--text-dim)]">最近任务</span>
+            </div>
+            <div className="score-pill rounded-[18px] px-3 py-2 text-center">
+              <strong>{dashboard.recentRuns.filter((run) => run.status === 'success').length}</strong>
+              <span className="text-xs text-[var(--text-dim)]">成功次数</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {loading ? <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">正在同步任务记录...</div> : null}
+
+          {!loading && dashboard.recentRuns.length === 0 ? (
+            <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">还没有任务记录，先回到首页执行一次扫描。</div>
+          ) : null}
+
+          {dashboard.recentRuns.map((run) => (
+            <article key={run.id} className="run-card rounded-[24px] p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="micro-label">{run.targetKind}</p>
+                  <strong className="mt-3 block text-lg text-[var(--text-strong)]">{run.targetLabel}</strong>
+                </div>
+                <span className={`run-state rounded-full px-3 py-1.5 text-xs font-medium ${run.status}`}>
+                  {runStateText(run.status)}
+                </span>
+              </div>
+
+              <div className="mt-5 grid grid-cols-3 gap-2">
+                <div className="score-pill rounded-[18px] px-3 py-2 text-center">
+                  <strong>{run.resultCount}</strong>
+                  <span className="text-[11px] text-[var(--text-dim)]">候选</span>
+                </div>
+                <div className="score-pill rounded-[18px] px-3 py-2 text-center">
+                  <strong>{run.insertedCount}</strong>
+                  <span className="text-[11px] text-[var(--text-dim)]">入库</span>
+                </div>
+                <div className="score-pill rounded-[18px] px-3 py-2 text-center">
+                  <strong>{run.notifiedCount}</strong>
+                  <span className="text-[11px] text-[var(--text-dim)]">通知</span>
+                </div>
+              </div>
+
+              <div className="mt-5 rounded-[20px] border border-white/8 bg-white/[0.03] p-4 text-sm leading-6 text-[var(--text-soft)]">
+                <div>开始时间：{formatTime(run.startedAt)}</div>
+                <div className="mt-2">完成时间：{formatTime(run.completedAt)}</div>
+                {run.error ? <div className="mt-3 text-[var(--danger)]">错误：{run.error}</div> : null}
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
   )
 }
 

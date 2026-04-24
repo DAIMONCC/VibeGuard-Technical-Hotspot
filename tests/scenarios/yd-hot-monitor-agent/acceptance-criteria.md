@@ -8,7 +8,6 @@
 ## 2. Monitor Configuration
 
 - Agent can add a watch keyword through `POST /api/watch-keywords`.
-- Agent can add a discovery scope through `POST /api/discovery-scopes`.
 
 ## 3. Scan Execution
 

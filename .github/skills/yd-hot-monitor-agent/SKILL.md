@@ -41,11 +41,11 @@ $body = @{ keyword = 'GPT-5'; intervalMinutes = 10 } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri http://localhost:8787/api/watch-keywords -ContentType 'application/json' -Body $body
 ```
 
-4. Create a discovery scope when the user gives a broad topic:
+4. Create a watch keyword even when the user gives a broad topic. Prefer a concise topic phrase:
 
 ```bash
-$body = @{ name = 'AI 编程'; query = 'AI coding tools OR coding agent'; intervalMinutes = 30 } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://localhost:8787/api/discovery-scopes -ContentType 'application/json' -Body $body
+$body = @{ keyword = 'AI 编程'; intervalMinutes = 30 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8787/api/watch-keywords -ContentType 'application/json' -Body $body
 ```
 
 5. Trigger an immediate scan when the user asks for the latest state now:
@@ -63,8 +63,8 @@ Invoke-RestMethod -Uri http://localhost:8787/api/dashboard | ConvertTo-Json -Dep
 
 ## Agent Behavior Guidelines
 
-- Prefer keyword watch for exact entities such as model names, product names, company names, and specific releases.
-- Prefer discovery scope for themes such as "AI 编程", "开源 Agent", or "模型评测".
+- Use keyword watch for exact entities such as model names, product names, company names, and specific releases.
+- For broader themes such as "AI 编程", "开源 Agent", or "模型评测", use a concise topic phrase as the keyword.
 - Treat missing `OPENROUTER_API_KEY` as degraded mode. Tell the user that authenticity checks are heuristic-only until the key is configured.
 - When reporting results, prioritize items with higher urgency and authenticity scores.
 - Avoid claiming a signal is "confirmed" if OpenRouter is not configured.
@@ -77,8 +77,6 @@ Invoke-RestMethod -Uri http://localhost:8787/api/dashboard | ConvertTo-Json -Dep
 | `GET /api/dashboard` | Read all dashboard data |
 | `POST /api/watch-keywords` | Add a precise keyword monitor |
 | `DELETE /api/watch-keywords/:id` | Remove a keyword monitor |
-| `POST /api/discovery-scopes` | Add a broad discovery scope |
-| `DELETE /api/discovery-scopes/:id` | Remove a discovery scope |
 | `POST /api/jobs/run-now` | Trigger a manual scan |
 | `POST /api/notifications/read-all` | Mark site alerts as read |
 
