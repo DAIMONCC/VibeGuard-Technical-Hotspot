@@ -34,6 +34,84 @@ function formatTime(value: string | null) {
   }).format(new Date(value))
 }
 
+function normalizeCardText(value: string | null | undefined) {
+  return (value || '').replace(/\s+/g, ' ').trim()
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function formatHotTitle(title: string, source: string) {
+  const normalizedTitle = normalizeCardText(title)
+  const normalizedSource = normalizeCardText(source)
+
+  if (!normalizedTitle) {
+    return '未命名热点'
+  }
+
+  let compactTitle = normalizedTitle
+
+  if (normalizedSource) {
+    const sourcePattern = escapeRegExp(normalizedSource)
+    compactTitle = compactTitle
+      .replace(new RegExp(`^${sourcePattern}\\s*[-|｜:：]\\s*`, 'i'), '')
+      .replace(new RegExp(`\\s*[-|｜:：]\\s*${sourcePattern}$`, 'i'), '')
+  }
+
+  const segments = compactTitle
+    .split(/\s+[|｜]\s+|\s+-\s+|\s+—\s+|\s+–\s+/)
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+
+  if (segments.length > 1) {
+    const primarySegment = segments.find((segment) => segment.length >= 12) || segments[0]
+    compactTitle = primarySegment
+  }
+
+  return compactTitle.replace(/[\s,.，。:：;；-]+$/, '')
+}
+
+function formatHotSummary(summary: string, snippet: string) {
+  const primary = normalizeCardText(summary)
+  const secondary = normalizeCardText(snippet)
+
+  if (!primary && !secondary) {
+    return '暂无摘要'
+  }
+
+  if (!primary) {
+    return secondary
+  }
+
+  if (!secondary || primary.includes(secondary)) {
+    return primary
+  }
+
+  if (secondary.includes(primary)) {
+    return secondary
+  }
+
+  const clauses = [primary, secondary]
+  const result: string[] = []
+
+  for (const clause of clauses) {
+    const duplicated = result.some((existing) => existing.includes(clause) || clause.includes(existing))
+    if (duplicated) {
+      continue
+    }
+
+    const nextText = [...result, clause].join(' ')
+    if (nextText.length > 138 && result.length > 0) {
+      break
+    }
+
+    result.push(clause)
+  }
+
+  return result.join(' ')
+}
+
 function runStateText(status: string) {
   return status === 'success' ? '正常' : '失败'
 }
@@ -256,9 +334,15 @@ function App() {
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <div className="hero-topbar mb-8 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
             <div className="hero-brand flex items-center gap-3">
-              <div>
-                <p className="micro-label">YD--VibeGuard</p>
-                <p className="mt-1 text-sm text-[var(--text-soft)]">技术热点智溯助手</p>
+              <div className="brand-mark">
+                <span className="brand-mark-icon" aria-hidden="true">
+                  <span className="brand-mark-icon-core" />
+                </span>
+                <div className="brand-mark-copy">
+                  <span className="brand-mark-kicker">AI SIGNAL SYSTEM</span>
+                  <p className="brand-mark-title">YD--VibeGuard</p>
+                  <p className="brand-mark-subtitle">技术热点溯源助手</p>
+                </div>
               </div>
             </div>
 
@@ -310,12 +394,7 @@ function App() {
                     >
                       <div className="notification-panel-header flex items-start justify-between gap-3">
                         <div>
-                          <p className="micro-label">Site notifications</p>
-                          <h2 className="mt-3">站内通知</h2>
-                          <div className="notification-summary mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs">
-                            <span className="notification-summary-dot" aria-hidden="true" />
-                            <span>{unreadNotifications.length} 条未读信号</span>
-                          </div>
+                          <h2>站内通知</h2>
                         </div>
                         <button
                           className="notification-action rounded-full px-3 py-2 text-xs text-[var(--text-strong)] transition disabled:opacity-60"
@@ -345,7 +424,7 @@ function App() {
                             </article>
                           ))
                         ) : (
-                          <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">当前没有未读站内通知。</div>
+                          <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">暂无通知</div>
                         )}
                       </div>
                     </motion.div>
@@ -371,20 +450,11 @@ function App() {
               className="relative"
             >
               <div className="hero-copy-shell rounded-[32px] p-6 md:p-8">
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="micro-label">Signal-first workflow</p>
-                  <span className="hero-copy-badge rounded-full px-3 py-1.5 text-xs text-[var(--text-strong)]">Local AI Monitor</span>
-                </div>
                 <div className="hero-title-wrap mt-5">
                   <h1 className="hero-title max-w-none">
                     <span className="hero-title-line block">重要热点</span>
                     <span className="hero-title-line hero-title-emphasis block">直接提上来</span>
                   </h1>
-                </div>
-                <div className="mt-6 flex flex-wrap gap-2">
-                  <span className="hero-token rounded-full px-3 py-2 text-xs">本地优先</span>
-                  <span className="hero-token rounded-full px-3 py-2 text-xs">多源采集</span>
-                  <span className="hero-token rounded-full px-3 py-2 text-xs">AI 筛选</span>
                 </div>
               </div>
 
@@ -404,10 +474,6 @@ function App() {
               <div className="hero-grid" />
               <div className="hero-scanline" />
               <div className="relative z-10 flex h-full flex-col justify-between">
-                <div className="hero-radar-kicker rounded-full border border-white/10 bg-white/[0.05] px-4 py-2 text-center text-xs text-[var(--text-dim)]">
-                  Live signal topology
-                </div>
-
                 <div className="relative mt-6 h-56">
                   <div className="signal-trace left-[18%] top-[36%] w-[42%] rotate-[18deg]" />
                   <div className="signal-trace left-[28%] top-[48%] w-[34%] -rotate-[12deg]" />
@@ -502,6 +568,8 @@ function HomePage({
   todayNewCount,
   urgentItemCount,
 }: HomePageProps) {
+  const pageSize = 15
+  const [currentPage, setCurrentPage] = useState(1)
   const sortOptions: Array<{ key: FeedSortKey; label: string }> = [
     { key: 'time', label: '按时间' },
     { key: 'urgency', label: '按紧急性' },
@@ -509,13 +577,19 @@ function HomePage({
     { key: 'relevance', label: '按相关性' },
   ]
 
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize))
+  const safeCurrentPage = Math.min(currentPage, totalPages)
+  const paginatedItems = useMemo(() => {
+    const startIndex = (safeCurrentPage - 1) * pageSize
+    return filteredItems.slice(startIndex, startIndex + pageSize)
+  }, [filteredItems, safeCurrentPage])
+
   return (
     <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <section className="panel-surface rounded-[28px] p-5 lg:p-6">
         <div className="flex flex-col gap-3 border-b border-white/8 pb-5 md:flex-row md:items-end md:justify-between">
           <div>
-            <p className="micro-label">Signal stream</p>
-            <h2 className="mt-3">AI 过滤后的高价值信号流</h2>
+            <h2>热点</h2>
           </div>
           <div className="score-pill rounded-[18px] px-4 py-3 text-center md:min-w-[140px]">
             <strong>{filteredItems.length}</strong>
@@ -524,13 +598,6 @@ function HomePage({
         </div>
 
         <div className="mt-5 rounded-[24px] border border-white/8 bg-white/[0.03] p-5 backdrop-blur-xl">
-          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-            <div>
-              <p className="micro-label">Research pulse</p>
-              <h3 className="mt-3 text-[var(--text-strong)]">把高噪声信息源，压缩成一眼能判断的雷达。</h3>
-            </div>
-          </div>
-
           <div className="hero-metric-grid mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <article className="hero-metric-card hero-metric-card-signal rounded-[22px] p-4">
               <p className="text-xs tracking-[0.18em] text-[var(--text-dim)]">总热点数量</p>
@@ -553,12 +620,12 @@ function HomePage({
 
         <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
           <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4 backdrop-blur">
-            <label className="micro-label block">快速筛选热点流</label>
+            <label className="micro-label block">筛选</label>
             <input
               className="field-shell mt-3 w-full rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none ring-0 placeholder:text-[var(--text-dim)]"
               value={feedFilter}
               onChange={(event) => setFeedFilter(event.target.value)}
-              placeholder="按标题、来源、摘要或判断理由过滤"
+              placeholder="标题、来源、摘要"
             />
           </div>
 
@@ -597,9 +664,9 @@ function HomePage({
         </div>
 
         <div className="mt-5 space-y-4">
-          {loading ? <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">正在同步监控台数据...</div> : null}
+          {loading ? <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">加载中...</div> : null}
 
-          {filteredItems.map((item, index) => (
+          {paginatedItems.map((item, index) => (
             <motion.article
               key={item.id}
               initial={{ opacity: 0, y: 16 }}
@@ -608,16 +675,19 @@ function HomePage({
               className={`feed-card rounded-[26px] p-5 ${item.siteRead ? '' : 'unread'}`}
             >
               <div className="relative z-10">
+                {(() => {
+                  const hotTitle = formatHotTitle(item.title, item.source)
+                  const hotSummary = formatHotSummary(item.summary, item.snippet)
+
+                  return (
+                    <>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="source-chip rounded-full px-3 py-1.5 text-xs font-medium text-[var(--text-strong)]">{item.source}</span>
                   <span className="kind-chip rounded-full px-3 py-1.5 text-xs text-[var(--text-soft)]">{item.queryLabel}</span>
                   <span className="ml-auto text-xs text-[var(--text-dim)]">{formatTime(item.createdAt)}</span>
                 </div>
 
-                <h3 className="mt-4 text-xl tracking-[-0.03em] text-[var(--text-strong)]">{item.title}</h3>
-                <p className="mt-3 text-base leading-7 text-[var(--text-strong)]">{item.summary}</p>
-                <p className="mt-3 text-sm leading-7 text-[var(--text-soft)]">{item.snippet}</p>
-
+                <h3 className="mt-4 text-xl tracking-[-0.03em] text-[var(--text-strong)]">{hotTitle}</h3>
                 <div className="mt-4 grid gap-2 sm:grid-cols-4">
                   <div className="score-pill rounded-[18px] px-3 py-2">
                     <div className="text-xs text-[var(--text-dim)]">相关</div>
@@ -637,9 +707,17 @@ function HomePage({
                   </div>
                 </div>
 
-                <div className="mt-4 rounded-[20px] border border-white/8 bg-white/[0.03] p-4 text-sm leading-7 text-[var(--text-soft)]">
-                  {item.reason}
-                </div>
+                <p
+                  className="mt-4 text-sm leading-7 text-[var(--text-soft)]"
+                  style={{
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {hotSummary}
+                </p>
 
                 <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                   <div className="flex flex-wrap gap-2">
@@ -659,13 +737,41 @@ function HomePage({
                     查看原文
                   </a>
                 </div>
+                    </>
+                  )
+                })()}
               </div>
             </motion.article>
           ))}
 
           {!loading && filteredItems.length === 0 ? (
-            <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">
-              还没有命中的热点信号。先去关键词告警页添加监控词，或者立刻触发一次扫描。
+            <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">暂无结果</div>
+          ) : null}
+
+          {!loading && filteredItems.length > 0 && totalPages > 1 ? (
+            <div className="flex flex-col gap-3 rounded-[24px] border border-white/8 bg-white/[0.03] p-4 backdrop-blur md:flex-row md:items-center md:justify-between">
+              <div className="text-sm text-[var(--text-soft)]">
+                第 {safeCurrentPage} / {totalPages} 页
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                  disabled={safeCurrentPage === 1}
+                  className="sort-chip rounded-full px-4 py-2 text-sm transition disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                  disabled={safeCurrentPage === totalPages}
+                  className="sort-chip rounded-full px-4 py-2 text-sm transition disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  下一页
+                </button>
+              </div>
             </div>
           ) : null}
         </div>
@@ -709,8 +815,7 @@ function KeywordsPage({
         <section className="panel-surface rounded-[28px] p-6">
           <div className="flex flex-col gap-3 border-b border-white/8 pb-5 md:flex-row md:items-end md:justify-between">
             <div>
-              <p className="micro-label">Keyword alerts</p>
-              <h2 className="mt-3">关键词告警配置</h2>
+              <h2>关键词告警</h2>
             </div>
             <div className="grid grid-cols-3 gap-3 md:min-w-[360px]">
               <div className="score-pill rounded-[18px] px-3 py-2 text-center">
@@ -730,22 +835,20 @@ function KeywordsPage({
 
           <form className="mt-6 space-y-5" onSubmit={handleCreateKeyword}>
             <div className="compact-card rounded-[24px] p-5">
-              <p className="micro-label">Step 1</p>
-              <h3 className="mt-3 text-[var(--text-strong)]">关键词选择</h3>
+              <h3 className="text-[var(--text-strong)]">关键词</h3>
               <label className="mt-4 grid gap-2 text-sm text-[var(--text-soft)]">
-                监控关键词
+                关键词
                 <input
                   className="field-shell rounded-2xl px-4 py-3 text-[var(--text-strong)] outline-none placeholder:text-[var(--text-dim)]"
                   value={keywordForm.keyword}
                   onChange={(event) => setKeywordForm((current) => ({ ...current, keyword: event.target.value }))}
-                  placeholder="例如 GPT-5、Claude Code、Cursor"
+                  placeholder="关键词"
                 />
               </label>
             </div>
 
             <div className="compact-card rounded-[24px] p-5">
-              <p className="micro-label">Step 2</p>
-              <h3 className="mt-3 text-[var(--text-strong)]">频率选择</h3>
+              <h3 className="text-[var(--text-strong)]">频率</h3>
               <div className="mt-4 flex flex-wrap gap-2">
                 {recommendedIntervals.map((value) => (
                   <button
@@ -759,7 +862,7 @@ function KeywordsPage({
                 ))}
               </div>
               <label className="mt-4 grid gap-2 text-sm text-[var(--text-soft)]">
-                自定义频率（分钟）
+                分钟
                 <input
                   className="field-shell rounded-2xl px-4 py-3 text-[var(--text-strong)] outline-none"
                   type="number"
@@ -771,15 +874,14 @@ function KeywordsPage({
             </div>
 
             <div className="compact-card rounded-[24px] p-5">
-              <p className="micro-label">Step 3</p>
-              <h3 className="mt-3 text-[var(--text-strong)]">邮件选择</h3>
+              <h3 className="text-[var(--text-strong)]">邮件</h3>
               <label className="mt-4 grid gap-2 text-sm text-[var(--text-soft)]">
-                邮件接收人（可选）
+                邮箱（可选）
                 <input
                   className="field-shell rounded-2xl px-4 py-3 text-[var(--text-strong)] outline-none placeholder:text-[var(--text-dim)]"
                   value={keywordForm.emailTo}
                   onChange={(event) => setKeywordForm((current) => ({ ...current, emailTo: event.target.value }))}
-                  placeholder="为空则使用全局 ALERT_EMAIL_TO"
+                  placeholder="邮箱"
                 />
               </label>
             </div>
@@ -794,14 +896,13 @@ function KeywordsPage({
 
         <aside className="space-y-6">
           <section className="panel-surface rounded-[28px] p-5">
-            <p className="micro-label">Current watchlist</p>
-            <h2 className="mt-3">已配置关键词</h2>
+            <h2>已配置关键词</h2>
 
             <div className="mt-5 space-y-3">
-              {loading ? <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">正在同步关键词列表...</div> : null}
+              {loading ? <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">加载中...</div> : null}
 
               {!loading && dashboard.watchKeywords.length === 0 ? (
-                <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">还没有配置关键词。先在左侧完成第一条告警策略。</div>
+                <div className="empty-state rounded-[22px] p-4 text-sm text-[var(--text-soft)]">暂无关键词</div>
               ) : null}
 
               {dashboard.watchKeywords.map((item) => (
@@ -882,8 +983,7 @@ function TasksPage({ dashboard, loading }: { dashboard: DashboardData; loading: 
       <div className="panel-surface rounded-[28px] p-6">
         <div className="flex flex-col gap-3 border-b border-white/8 pb-5 md:flex-row md:items-end md:justify-between">
           <div>
-            <p className="micro-label">Run history</p>
-            <h2 className="mt-3">最近任务</h2>
+            <h2>最近任务</h2>
           </div>
           <div className="grid grid-cols-2 gap-3 md:min-w-[280px]">
             <div className="score-pill rounded-[18px] px-3 py-2 text-center">
@@ -898,18 +998,17 @@ function TasksPage({ dashboard, loading }: { dashboard: DashboardData; loading: 
         </div>
 
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {loading ? <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">正在同步任务记录...</div> : null}
+          {loading ? <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">加载中...</div> : null}
 
           {!loading && dashboard.recentRuns.length === 0 ? (
-            <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">还没有任务记录，先回到首页执行一次扫描。</div>
+            <div className="empty-state rounded-[24px] p-5 text-sm text-[var(--text-soft)]">暂无任务</div>
           ) : null}
 
           {dashboard.recentRuns.map((run) => (
             <article key={run.id} className="run-card rounded-[24px] p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="micro-label">{run.targetKind}</p>
-                  <strong className="mt-3 block text-lg text-[var(--text-strong)]">{run.targetLabel}</strong>
+                  <strong className="block text-lg text-[var(--text-strong)]">{run.targetLabel}</strong>
                 </div>
                 <span className={`run-state rounded-full px-3 py-1.5 text-xs font-medium ${run.status}`}>
                   {runStateText(run.status)}

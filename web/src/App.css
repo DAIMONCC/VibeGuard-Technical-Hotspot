@@ -21,6 +21,147 @@
   min-width: 0;
 }
 
+.brand-mark {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+  padding: 12px 16px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 22px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)),
+    radial-gradient(circle at top left, rgba(110, 255, 230, 0.16), transparent 42%);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(16px);
+}
+
+.brand-mark::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px 8px auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(110, 216, 255, 0.18), transparent 72%);
+  pointer-events: none;
+}
+
+.brand-mark-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(110, 255, 230, 0.28);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(110, 255, 230, 0.16), rgba(110, 216, 255, 0.08)),
+    rgba(255, 255, 255, 0.03);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 28px rgba(2, 12, 20, 0.34);
+}
+
+.brand-mark-icon::before,
+.brand-mark-icon::after {
+  content: '';
+  position: absolute;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 255, 230, 0.28);
+}
+
+.brand-mark-icon::before {
+  inset: 8px;
+}
+
+.brand-mark-icon::after {
+  inset: 13px;
+}
+
+.brand-mark-icon-core {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--signal);
+  box-shadow: 0 0 18px rgba(110, 255, 230, 0.55);
+}
+
+.brand-mark-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.brand-mark-kicker {
+  position: relative;
+  font-family: var(--mono);
+  font-size: 0.63rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+
+.brand-mark-title {
+  position: relative;
+  margin: 0;
+  font-family: var(--heading);
+  font-size: clamp(1.5rem, 2.2vw, 2.22rem);
+  font-weight: 700;
+  letter-spacing: -0.065em;
+  line-height: 0.92;
+  color: var(--text-strong);
+  text-shadow:
+    0 10px 24px rgba(110, 255, 230, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.brand-mark-subtitle {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: color-mix(in srgb, var(--accent) 68%, var(--text-strong) 32%);
+}
+
+@media (max-width: 640px) {
+  .brand-mark {
+    gap: 10px;
+    padding: 10px 12px 12px;
+    border-radius: 18px;
+  }
+
+  .brand-mark-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+  }
+
+  .brand-mark-icon::before {
+    inset: 7px;
+  }
+
+  .brand-mark-icon::after {
+    inset: 11px;
+  }
+
+  .brand-mark-kicker {
+    font-size: 0.58rem;
+    letter-spacing: 0.22em;
+  }
+
+  .brand-mark-subtitle {
+    font-size: 0.74rem;
+  }
+}
+
 .hero-copy-shell {
   position: relative;
   overflow: hidden;

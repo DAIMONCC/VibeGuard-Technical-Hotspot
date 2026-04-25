@@ -133,6 +133,23 @@ function mapRun(row: Record<string, unknown>): RunRecord {
 }
 
 export const repository = {
+  cleanupExpiredHotItems(trigger = 'unknown'): number {
+    const result = database
+      .prepare("DELETE FROM hot_items WHERE julianday(created_at) <= julianday('now', '-5 days')")
+      .run()
+
+    if (result.changes > 0) {
+      console.log('[cleanup]', JSON.stringify({
+        target: 'hot_items',
+        trigger,
+        expiredDays: 5,
+        deleted: result.changes,
+      }))
+    }
+
+    return result.changes
+  },
+
   listWatchKeywords(): WatchKeyword[] {
     const rows = database.prepare('SELECT * FROM watch_keywords ORDER BY created_at DESC').all() as Record<string, unknown>[]
     return rows.map(mapWatchKeyword)
@@ -295,8 +312,10 @@ export const repository = {
   },
 
   getDashboard(configStatus: DashboardData['configStatus']): DashboardData {
+    this.cleanupExpiredHotItems('dashboard-read')
+
     const recentItemRows = database
-      .prepare('SELECT * FROM hot_items ORDER BY created_at DESC LIMIT 30')
+      .prepare('SELECT * FROM hot_items ORDER BY created_at DESC')
       .all() as Record<string, unknown>[]
     const recentRunRows = database
       .prepare('SELECT * FROM monitor_runs ORDER BY started_at DESC LIMIT 10')
