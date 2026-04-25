@@ -1,8 +1,9 @@
 import { repository } from '../db.js'
 import { analyzeCandidate } from './openrouter.js'
-import { sendEmailNotification } from './notifier.js'
+import { sendEmailDigestNotification } from './notifier.js'
+import { countMatchedQueryTerms } from './query-match.js'
 import { fetchCandidates } from './sources.js'
-import { type CandidateItem, type MonitorRunSummary, type MonitorTarget } from '../types.js'
+import { type CandidateItem, type HotItemRecord, type MonitorRunSummary, type MonitorTarget } from '../types.js'
 
 const sourceBaseWeights: Record<string, number> = {
   'Google News': 45,
@@ -20,9 +21,16 @@ const sourceBaseWeights: Record<string, number> = {
 }
 
 const PRE_LLM_CANDIDATE_LIMIT = 30
+const PRE_LLM_EXPANDED_CANDIDATE_LIMIT_MEDIUM = 40
+const PRE_LLM_EXPANDED_CANDIDATE_LIMIT_LARGE = 50
+const PRE_LLM_DYNAMIC_MEDIUM_THRESHOLD = 30
+const PRE_LLM_DYNAMIC_LARGE_THRESHOLD = 80
+const PRE_LLM_EXPANSION_SCORE_FLOOR = 60
 const STRICT_FRESHNESS_SOURCES = new Set(['Twitter', 'Google News', 'Bing News', 'Official Blogs', 'Hacker News', 'Reddit', 'YouTube', 'Bilibili', 'Sogou', 'Weibo'])
 const CONVERSATIONAL_SOURCES = new Set(['Twitter', 'Reddit', 'Weibo', 'Bilibili'])
 const MIN_CONVERSATIONAL_URGENCY = 35
+const PRIORITY_NEWS_SOURCES = new Set(['Google News', 'Bing News', 'Official Blogs', 'Hacker News', 'Sogou'])
+const SOCIAL_GUARANTEE_SOURCES = new Set(['Twitter', 'Reddit', 'Weibo', 'Bilibili', 'YouTube'])
 
 function normalizeSimilarityText(value: string): string {
   return value
@@ -105,6 +113,138 @@ function dedupeRankedCandidates(
   return selected
 }
 
+function getPreLlmCandidateLimit(candidateCount: number): number {
+  if (candidateCount <= PRE_LLM_CANDIDATE_LIMIT) {
+    return candidateCount
+  }
+
+  if (candidateCount <= PRE_LLM_DYNAMIC_LARGE_THRESHOLD) {
+    return Math.min(candidateCount, PRE_LLM_EXPANDED_CANDIDATE_LIMIT_MEDIUM)
+  }
+
+  return Math.min(candidateCount, PRE_LLM_EXPANDED_CANDIDATE_LIMIT_LARGE)
+}
+
+function getGuaranteedSlotsForSource(source: string): number {
+  if (PRIORITY_NEWS_SOURCES.has(source)) {
+    return 4
+  }
+
+  if (SOCIAL_GUARANTEE_SOURCES.has(source)) {
+    return 3
+  }
+
+  return 0
+}
+
+function getExpansionScoreFloor(
+  rankedCandidates: Array<{ candidate: CandidateItem; score: number }>,
+): number {
+  const baseCutoff = rankedCandidates[Math.min(rankedCandidates.length, PRE_LLM_CANDIDATE_LIMIT) - 1]?.score
+  if (typeof baseCutoff !== 'number') {
+    return PRE_LLM_EXPANSION_SCORE_FLOOR
+  }
+
+  return Math.max(PRE_LLM_EXPANSION_SCORE_FLOOR, baseCutoff - 18)
+}
+
+function selectPreLlmCandidates(
+  rankedCandidates: Array<{ candidate: CandidateItem; score: number }>,
+): {
+  selected: Array<{ candidate: CandidateItem; score: number }>
+  selectionLimit: number
+  guaranteedBySource: Record<string, number>
+  guaranteedSelected: number
+  fillBySource: Record<string, number>
+  fillSelected: number
+  expansionScoreFloor: number | null
+} {
+  const selectionLimit = getPreLlmCandidateLimit(rankedCandidates.length)
+  if (selectionLimit === 0) {
+    return {
+      selected: [],
+      selectionLimit,
+      guaranteedBySource: {},
+      guaranteedSelected: 0,
+      fillBySource: {},
+      fillSelected: 0,
+      expansionScoreFloor: null,
+    }
+  }
+
+  const selectedIndexes = new Set<number>()
+  const guaranteedBySource: Record<string, number> = {}
+  const fillBySource: Record<string, number> = {}
+  const sourceIndexes = new Map<string, number[]>()
+  const sourceOrder: string[] = []
+
+  rankedCandidates.forEach((entry, index) => {
+    const existing = sourceIndexes.get(entry.candidate.source)
+    if (existing) {
+      existing.push(index)
+      return
+    }
+
+    sourceIndexes.set(entry.candidate.source, [index])
+    sourceOrder.push(entry.candidate.source)
+  })
+
+  const maxGuaranteedSlots = sourceOrder.reduce((maxSlots, source) => {
+    return Math.max(maxSlots, getGuaranteedSlotsForSource(source))
+  }, 0)
+
+  for (let round = 0; round < maxGuaranteedSlots && selectedIndexes.size < selectionLimit; round += 1) {
+    for (const source of sourceOrder) {
+      if (selectedIndexes.size >= selectionLimit) {
+        break
+      }
+
+      const guaranteedSlots = getGuaranteedSlotsForSource(source)
+      if (round >= guaranteedSlots) {
+        continue
+      }
+
+      const indexes = sourceIndexes.get(source) || []
+      const candidateIndex = indexes[round]
+      if (candidateIndex === undefined || selectedIndexes.has(candidateIndex)) {
+        continue
+      }
+
+      selectedIndexes.add(candidateIndex)
+      guaranteedBySource[source] = (guaranteedBySource[source] || 0) + 1
+    }
+  }
+
+  const expansionScoreFloor = selectionLimit > PRE_LLM_CANDIDATE_LIMIT
+    ? getExpansionScoreFloor(rankedCandidates)
+    : null
+
+  rankedCandidates.forEach((entry, index) => {
+    if (selectedIndexes.size >= selectionLimit || selectedIndexes.has(index)) {
+      return
+    }
+
+    if (index >= PRE_LLM_CANDIDATE_LIMIT && expansionScoreFloor !== null && entry.score < expansionScoreFloor) {
+      return
+    }
+
+    selectedIndexes.add(index)
+    fillBySource[entry.candidate.source] = (fillBySource[entry.candidate.source] || 0) + 1
+  })
+
+  const selected = rankedCandidates.filter((_, index) => selectedIndexes.has(index))
+
+  return {
+    selected,
+    selectionLimit,
+    guaranteedBySource,
+    guaranteedSelected: Object.values(guaranteedBySource).reduce((sum, count) => sum + count, 0),
+    fillBySource,
+    fillSelected: Object.values(fillBySource).reduce((sum, count) => sum + count, 0),
+    expansionScoreFloor,
+  }
+}
+
 function getAgeHours(publishedAt: string | null): number | null {
   if (!publishedAt) {
     return null
@@ -120,7 +260,7 @@ function getAgeHours(publishedAt: string | null): number | null {
 
 function getFreshnessWindowHours(source: string): number {
   if (source === 'Twitter') {
-    return 72
+    return 24 * 7
   }
 
   if (source === 'Google News' || source === 'Bing News' || source === 'Official Blogs') {
@@ -165,13 +305,8 @@ function getFreshnessScore(source: string, publishedAt: string | null): number {
 }
 
 function scoreCandidate(query: string, candidate: CandidateItem): number {
-  const tokens = query
-    .toLowerCase()
-    .split(/\s+/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-  const content = `${candidate.title} ${candidate.snippet}`.toLowerCase()
-  const matches = tokens.filter((token) => content.includes(token)).length
+  const content = `${candidate.title} ${candidate.snippet}`
+  const { matchedTerms: matches } = countMatchedQueryTerms(query, content)
   const baseScore = matches * 25 + Math.min(candidate.title.length / 3, 20)
   const sourceWeight = sourceBaseWeights[candidate.source] || 0
   const freshnessScore = getFreshnessScore(candidate.source, candidate.publishedAt)
@@ -215,7 +350,7 @@ function isFreshCandidate(candidate: CandidateItem): boolean {
   return ageHours <= getFreshnessWindowHours(candidate.source)
 }
 
-function shouldPersistCandidate(candidate: CandidateItem, analysis: {
+export function shouldPersistCandidate(candidate: CandidateItem, analysis: {
   isRelevant: boolean
   isAuthentic: boolean
   shouldNotify: boolean
@@ -284,8 +419,8 @@ export async function runTarget(target: MonitorTarget): Promise<{ results: numbe
       }))
       .sort((left, right) => right.score - left.score)
     const dedupedRankedCandidatesAll = dedupeRankedCandidates(rankedCandidates)
-    const dedupedRankedCandidates = dedupedRankedCandidatesAll
-      .slice(0, PRE_LLM_CANDIDATE_LIMIT)
+    const preLlmSelection = selectPreLlmCandidates(dedupedRankedCandidatesAll)
+    const dedupedRankedCandidates = preLlmSelection.selected
 
     const rankedBySource = countCandidatesBySource(dedupedRankedCandidates)
 
@@ -296,8 +431,14 @@ export async function runTarget(target: MonitorTarget): Promise<{ results: numbe
       fresh: freshCandidates.length,
       dedupedAway: rankedCandidates.length - dedupedRankedCandidatesAll.length,
       keptAfterDedup: dedupedRankedCandidatesAll.length,
+      selectionLimit: preLlmSelection.selectionLimit,
       trimmedByLimit: Math.max(0, dedupedRankedCandidatesAll.length - dedupedRankedCandidates.length),
       ranked: dedupedRankedCandidates.length,
+      guaranteedSelected: preLlmSelection.guaranteedSelected,
+      guaranteedBySource: preLlmSelection.guaranteedBySource,
+      fillSelected: preLlmSelection.fillSelected,
+      fillBySource: preLlmSelection.fillBySource,
+      expansionScoreFloor: preLlmSelection.expansionScoreFloor,
       bySource: rankedBySource,
     })
 
@@ -311,6 +452,7 @@ export async function runTarget(target: MonitorTarget): Promise<{ results: numbe
     let rejectedBoth = 0
     let rejectedLowSignal = 0
     const acceptedBySource: Record<string, number> = {}
+    const pendingEmailItems: HotItemRecord[] = []
 
     for (const { candidate } of dedupedRankedCandidates) {
       analyzed += 1
@@ -361,11 +503,18 @@ export async function runTarget(target: MonitorTarget): Promise<{ results: numbe
       }
 
       if (analysis.shouldNotify && !upserted.item.emailSentAt) {
-        const emailSent = await sendEmailNotification(upserted.item, target.emailTo)
-        if (emailSent) {
-          repository.markEmailSent(upserted.item.id, new Date().toISOString())
-          notified += 1
+        pendingEmailItems.push(upserted.item)
+      }
+    }
+
+    if (pendingEmailItems.length > 0) {
+      const emailSent = await sendEmailDigestNotification(target, pendingEmailItems, target.emailTo)
+      if (emailSent) {
+        const sentAt = new Date().toISOString()
+        for (const item of pendingEmailItems) {
+          repository.markEmailSent(item.id, sentAt)
         }
+        notified += pendingEmailItems.length
       }
     }
 

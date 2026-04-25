@@ -256,9 +256,9 @@
   top: calc(100% + 12px);
   right: 0;
   z-index: 30;
-  width: min(24rem, calc(100vw - 2rem));
-  max-height: min(70vh, 38rem);
-  overflow: auto;
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: min(82vh, 46rem);
+  overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background:
     radial-gradient(circle at top right, rgba(110, 255, 230, 0.12), transparent 30%),
@@ -271,6 +271,21 @@
   margin-bottom: 1rem;
   padding-bottom: 1rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.notification-panel-body {
+  max-height: min(66vh, 36rem);
+  overflow: auto;
+  padding-right: 0.35rem;
+}
+
+.notification-panel-body::-webkit-scrollbar {
+  width: 0.45rem;
+}
+
+.notification-panel-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .notification-summary {
@@ -353,6 +368,46 @@
 
 .notification-link:hover {
   color: var(--text-strong);
+}
+
+.scan-report {
+  max-height: min(52vh, 30rem);
+  overflow: hidden;
+}
+
+.scan-report-list {
+  max-height: min(38vh, 22rem);
+  overflow: auto;
+  padding-right: 0.35rem;
+}
+
+.scan-report-list::-webkit-scrollbar {
+  width: 0.45rem;
+}
+
+.scan-report-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.scan-report-item {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(5, 16, 26, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.scan-report-summary {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 0.85rem;
+}
+
+.hot-toast {
+  border: 1px solid rgba(110, 255, 230, 0.22);
+  background:
+    radial-gradient(circle at top right, rgba(110, 255, 230, 0.12), transparent 34%),
+    linear-gradient(180deg, rgba(8, 16, 28, 0.96), rgba(4, 10, 18, 0.92));
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(20px);
 }
 
 .sort-chip {

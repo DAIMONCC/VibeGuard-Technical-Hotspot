@@ -69,6 +69,7 @@ export interface HotItemRecord {
   authenticityScore: number
   urgency: number
   confidence: number
+  socialHeatScore: number
   summary: string
   reason: string
   tags: string[]
@@ -77,6 +78,10 @@ export interface HotItemRecord {
   createdAt: string
 }
 
+export interface StoredHotItemRecord extends HotItemRecord {
+  externalId: string
+  rawPayload: Record<string, unknown>
+}
 export interface RunRecord {
   id: number
   targetKind: string

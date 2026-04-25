@@ -1238,7 +1238,7 @@ async function fetchTwitter(query: string): Promise<CandidateItem[]> {
     return []
   }
 
-  const sinceTime = getUnixTimestampOffset(72)
+  const sinceTime = getUnixTimestampOffset(24 * 7)
   const untilTime = Math.floor(Date.now() / 1000)
   const searchQuery = buildTwitterAdvancedQuery(query, sinceTime, untilTime)
   const searchTypes: Array<'Latest' | 'Top'> = ['Latest', 'Top']

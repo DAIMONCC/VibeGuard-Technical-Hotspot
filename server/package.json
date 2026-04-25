@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
-    "check": "tsc --noEmit -p tsconfig.json"
+    "check": "tsc --noEmit -p tsconfig.json",
+    "recompute:hot-items": "tsx src/scripts/recompute-hot-items.ts"
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",

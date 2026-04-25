@@ -1,5 +1,6 @@
 import { config } from '../config.js'
 import { markOpenRouterDegraded, markOpenRouterReady } from './ai-runtime-status.js'
+import { countMatchedQueryTerms } from './query-match.js'
 import { type AnalysisResult, type CandidateItem, type MonitorTarget } from '../types.js'
 
 function clampScore(value: unknown, fallback: number): number {
@@ -32,11 +33,9 @@ function getAgeHours(publishedAt: string | null): number | null {
 }
 
 function fallbackAnalysis(target: MonitorTarget, candidate: CandidateItem): AnalysisResult {
-  const normalizedQuery = target.query.toLowerCase()
-  const content = `${candidate.title} ${candidate.snippet}`.toLowerCase()
-  const queryTerms = normalizedQuery.split(/\s+/).filter(Boolean)
-  const matchedTerms = queryTerms.filter((term) => content.includes(term)).length
-  const overlap = queryTerms.length === 0 ? 0 : matchedTerms / queryTerms.length
+  const content = `${candidate.title} ${candidate.snippet}`
+  const { totalTerms, matchedTerms } = countMatchedQueryTerms(target.query, content)
+  const overlap = totalTerms === 0 ? 0 : matchedTerms / totalTerms
   const ageHours = getAgeHours(candidate.publishedAt)
   const freshnessBoost =
     ageHours === null
@@ -50,10 +49,25 @@ function fallbackAnalysis(target: MonitorTarget, candidate: CandidateItem): Anal
             : ageHours <= 720
               ? 0
               : -35
+  const freshnessUrgencyScore =
+    ageHours === null
+      ? 55
+      : ageHours <= 24
+        ? 90
+        : ageHours <= 72
+          ? 78
+          : ageHours <= 168
+            ? 62
+            : ageHours <= 720
+              ? 40
+              : 10
   const sourceBoost = candidate.source === 'Twitter' ? 20 : candidate.source === 'Google News' ? 15 : 10
-  const relevanceScore = Math.max(0, Math.round(overlap * 70 + sourceBoost + freshnessBoost))
+  const relevanceScore = Math.max(0, Math.min(100, Math.round(overlap * 70 + sourceBoost + freshnessBoost)))
   const authenticityScore = Math.max(0, Math.min(90, 55 + sourceBoost))
-  const urgency = Math.max(0, Math.min(100, relevanceScore + freshnessBoost))
+  const urgency = clampScore(
+    Math.round(relevanceScore * 0.45 + authenticityScore * 0.2 + freshnessUrgencyScore * 0.35),
+    50,
+  )
   const confidence = Math.min(100, 50 + sourceBoost)
   const tooOld = ageHours !== null && ageHours > 24 * 30
 

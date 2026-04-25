@@ -10,6 +10,7 @@ import {
   type MonitorTarget,
   type MonitorTargetKind,
   type RunRecord,
+  type StoredHotItemRecord,
   type WatchKeyword,
 } from './types.js'
 
@@ -93,7 +94,148 @@ function mapWatchKeyword(row: Record<string, unknown>): WatchKeyword {
   }
 }
 
+function readNestedValue(root: unknown, path: string[]): unknown {
+  let current = root
+
+  for (const key of path) {
+    if (!current || typeof current !== 'object' || !(key in current)) {
+      return null
+    }
+    current = (current as Record<string, unknown>)[key]
+  }
+
+  return current
+}
+
+function parseMetricNumber(value: unknown): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : 0
+  }
+
+  if (typeof value !== 'string') {
+    return 0
+  }
+
+  const normalized = value.replace(/,/g, '').trim().toLowerCase()
+  if (!normalized) {
+    return 0
+  }
+
+  const matched = normalized.match(/([\d.]+)\s*([kmb]|万|亿)?/i)
+  if (!matched) {
+    return 0
+  }
+
+  const base = Number(matched[1])
+  if (Number.isNaN(base)) {
+    return 0
+  }
+
+  const unit = matched[2]
+  if (unit === 'k') {
+    return base * 1_000
+  }
+  if (unit === 'm') {
+    return base * 1_000_000
+  }
+  if (unit === 'b') {
+    return base * 1_000_000_000
+  }
+  if (unit === '万') {
+    return base * 10_000
+  }
+  if (unit === '亿') {
+    return base * 100_000_000
+  }
+
+  return base
+}
+
+function getYouTubeText(value: unknown): string {
+  if (typeof value === 'string') {
+    return value
+  }
+
+  if (!value || typeof value !== 'object') {
+    return ''
+  }
+
+  const record = value as {
+    simpleText?: unknown
+    runs?: Array<{ text?: unknown }>
+  }
+
+  if (typeof record.simpleText === 'string') {
+    return record.simpleText
+  }
+
+  if (Array.isArray(record.runs)) {
+    return record.runs
+      .map((item) => (typeof item.text === 'string' ? item.text : ''))
+      .join(' ')
+      .trim()
+  }
+
+  return ''
+}
+
+function computeSocialHeatScore(source: string, rawPayloadText: string): number {
+  let payload: Record<string, unknown>
+
+  try {
+    payload = JSON.parse(rawPayloadText) as Record<string, unknown>
+  } catch {
+    return 0
+  }
+
+  const normalize = (value: number) => Math.log10(Math.max(value, 1)) * 20
+
+  if (source === 'Twitter') {
+    const likes = parseMetricNumber(payload.likeCount)
+    const reposts = parseMetricNumber(payload.retweetCount)
+    const replies = parseMetricNumber(payload.replyCount)
+    const quotes = parseMetricNumber(payload.quoteCount)
+    const views = parseMetricNumber(payload.viewCount)
+    return Math.round(
+      normalize(likes) * 0.28
+      + normalize(reposts) * 0.24
+      + normalize(replies) * 0.16
+      + normalize(quotes) * 0.14
+      + normalize(views) * 0.18,
+    )
+  }
+
+  if (source === 'Reddit') {
+    const score = parseMetricNumber(payload.score)
+    const comments = parseMetricNumber(payload.num_comments)
+    return Math.round(normalize(score) * 0.62 + normalize(comments) * 0.38)
+  }
+
+  if (source === 'Bilibili') {
+    const plays = parseMetricNumber(payload.play)
+    return Math.round(normalize(plays))
+  }
+
+  if (source === 'YouTube') {
+    const viewText = getYouTubeText(readNestedValue(payload, ['viewCountText']))
+    return Math.round(normalize(parseMetricNumber(viewText)))
+  }
+
+  return 0
+}
+
 function mapHotItem(row: Record<string, unknown>): HotItemRecord {
+  const rawPayloadText = String(row.raw_payload || '{}')
+
+  const clampScore = (value: unknown) => {
+    const numeric = Number(value)
+    if (Number.isNaN(numeric)) {
+      return 0
+    }
+
+    return Math.max(0, Math.min(100, numeric))
+  }
+
   return {
     id: Number(row.id),
     queryKind: row.query_kind as MonitorTargetKind,
@@ -104,10 +246,11 @@ function mapHotItem(row: Record<string, unknown>): HotItemRecord {
     url: String(row.url),
     author: row.author ? String(row.author) : null,
     publishedAt: row.published_at ? String(row.published_at) : null,
-    relevanceScore: Number(row.relevance_score),
-    authenticityScore: Number(row.authenticity_score),
-    urgency: Number(row.urgency),
-    confidence: Number(row.confidence),
+    relevanceScore: clampScore(row.relevance_score),
+    authenticityScore: clampScore(row.authenticity_score),
+    urgency: clampScore(row.urgency),
+    confidence: clampScore(row.confidence),
+    socialHeatScore: computeSocialHeatScore(String(row.source), rawPayloadText),
     summary: String(row.summary),
     reason: String(row.reason),
     tags: JSON.parse(String(row.tags)) as string[],
@@ -117,6 +260,22 @@ function mapHotItem(row: Record<string, unknown>): HotItemRecord {
   }
 }
 
+function mapStoredHotItem(row: Record<string, unknown>): StoredHotItemRecord {
+  const base = mapHotItem(row)
+
+  let rawPayload: Record<string, unknown> = {}
+  try {
+    rawPayload = JSON.parse(String(row.raw_payload || '{}')) as Record<string, unknown>
+  } catch {
+    rawPayload = {}
+  }
+
+  return {
+    ...base,
+    externalId: String(row.external_id),
+    rawPayload,
+  }
+}
 function mapRun(row: Record<string, unknown>): RunRecord {
   return {
     id: Number(row.id),
@@ -194,6 +353,14 @@ export const repository = {
     return watchTargets
   },
 
+  listStoredHotItems(): StoredHotItemRecord[] {
+    const rows = database
+      .prepare('SELECT * FROM hot_items ORDER BY created_at DESC')
+      .all() as Record<string, unknown>[]
+
+    return rows.map(mapStoredHotItem)
+  },
+
   upsertHotItem(input: {
     queryKind: MonitorTargetKind
     queryLabel: string
@@ -213,6 +380,11 @@ export const repository = {
     tags: string[]
     rawPayload: Record<string, unknown>
   }): { item: HotItemRecord; inserted: boolean } {
+    const relevanceScore = Math.max(0, Math.min(100, input.relevanceScore))
+    const authenticityScore = Math.max(0, Math.min(100, input.authenticityScore))
+    const urgency = Math.max(0, Math.min(100, input.urgency))
+    const confidence = Math.max(0, Math.min(100, input.confidence))
+
     const existing = database
       .prepare(
         'SELECT id FROM hot_items WHERE query_kind = ? AND query_label = ? AND source = ? AND external_id = ?',
@@ -234,10 +406,10 @@ export const repository = {
           input.url,
           input.author,
           input.publishedAt,
-          input.relevanceScore,
-          input.authenticityScore,
-          input.urgency,
-          input.confidence,
+          relevanceScore,
+          authenticityScore,
+          urgency,
+          confidence,
           input.summary,
           input.reason,
           JSON.stringify(input.tags),
@@ -266,10 +438,10 @@ export const repository = {
         input.url,
         input.author,
         input.publishedAt,
-        input.relevanceScore,
-        input.authenticityScore,
-        input.urgency,
-        input.confidence,
+        relevanceScore,
+        authenticityScore,
+        urgency,
+        confidence,
         input.summary,
         input.reason,
         JSON.stringify(input.tags),
@@ -281,6 +453,10 @@ export const repository = {
 
   markEmailSent(id: number, sentAt: string): void {
     database.prepare('UPDATE hot_items SET email_sent_at = ? WHERE id = ?').run(sentAt, id)
+  },
+
+  deleteHotItem(id: number): void {
+    database.prepare('DELETE FROM hot_items WHERE id = ?').run(id)
   },
 
   markAllSiteRead(): void {

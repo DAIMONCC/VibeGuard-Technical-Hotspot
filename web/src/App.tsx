@@ -1,4 +1,4 @@
-import { startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 
@@ -19,6 +19,12 @@ const initialDashboard: DashboardData = {
   watchKeywords: [],
   recentItems: [],
   recentRuns: [],
+}
+
+type ScanReportItem = DashboardData['recentItems'][number]
+type HotToastItem = {
+  id: string
+  item: DashboardData['recentItems'][number]
 }
 
 function formatTime(value: string | null) {
@@ -126,40 +132,143 @@ function BellIcon() {
 }
 
 type WatchKeywordItem = DashboardData['watchKeywords'][number]
-type FeedSortKey = 'time' | 'urgency' | 'authenticity' | 'relevance'
+type FeedSortKey = 'importance' | 'socialHeat' | 'publishedTime' | 'createdTime' | 'authenticity' | 'relevance'
 type FeedSortDirection = 'asc' | 'desc'
+type FeedTimeRange = 'all' | '24h' | '3d' | '7d'
+
+type FeedFilterState = {
+  source: string
+  queryLabel: string
+  timeRange: FeedTimeRange
+  minRelevance: number
+  minAuthenticity: number
+  minUrgency: number
+}
+
+const defaultFeedFilters: FeedFilterState = {
+  source: 'all',
+  queryLabel: 'all',
+  timeRange: 'all',
+  minRelevance: 0,
+  minAuthenticity: 0,
+  minUrgency: 0,
+}
+
+const relevanceThresholdOptions = [0, 70, 80, 90]
+const authenticityThresholdOptions = [0, 70, 80, 90]
+const urgencyThresholdOptions = [0, 50, 60, 70, 80, 90]
+
+const sourceImportanceWeights: Record<string, number> = {
+  'Official Blogs': 16,
+  'Google News': 14,
+  'Bing News': 12,
+  Twitter: 10,
+  'Hacker News': 9,
+  Reddit: 7,
+  YouTube: 5,
+  Bilibili: 4,
+  Weibo: 4,
+  Sogou: 2,
+}
+
+function getTimestamp(value: string | null | undefined) {
+  if (!value) {
+    return 0
+  }
+
+  const timestamp = new Date(value).getTime()
+  return Number.isNaN(timestamp) ? 0 : timestamp
+}
+
+function getImportanceScore(item: DashboardData['recentItems'][number]) {
+  const sourceWeight = sourceImportanceWeights[item.source] || 0
+  const socialBonus = Math.min(item.socialHeatScore, 100) * 0.08
+  return Math.round(
+    item.authenticityScore * 0.34
+    + item.urgency * 0.3
+    + item.relevanceScore * 0.22
+    + item.confidence * 0.1
+    + sourceWeight
+    + socialBonus,
+  )
+}
+
+function getPublishedTimestamp(item: DashboardData['recentItems'][number]) {
+  const timestamp = getTimestamp(item.publishedAt)
+  return timestamp > 0 ? timestamp : null
+}
+
+function matchesTimeRange(item: DashboardData['recentItems'][number], timeRange: FeedTimeRange) {
+  if (timeRange === 'all') {
+    return true
+  }
+
+  const timestamp = getPublishedTimestamp(item)
+  if (timestamp === null) {
+    return false
+  }
+
+  const hourMap: Record<Exclude<FeedTimeRange, 'all'>, number> = {
+    '24h': 24,
+    '3d': 24 * 3,
+    '7d': 24 * 7,
+  }
+
+  return Date.now() - timestamp <= hourMap[timeRange] * 3_600_000
+}
 
 function App() {
   const [dashboard, setDashboard] = useState(initialDashboard)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [feedFilter, setFeedFilter] = useState('')
-  const [feedSort, setFeedSort] = useState<FeedSortKey>('time')
+  const [scanReportItems, setScanReportItems] = useState<ScanReportItem[]>([])
+  const [hotToasts, setHotToasts] = useState<HotToastItem[]>([])
+  const [feedFilters, setFeedFilters] = useState<FeedFilterState>(defaultFeedFilters)
+  const [feedSort, setFeedSort] = useState<FeedSortKey>('importance')
   const [feedSortDirection, setFeedSortDirection] = useState<FeedSortDirection>('desc')
   const [notificationOpen, setNotificationOpen] = useState(false)
   const [keywordForm, setKeywordForm] = useState({ keyword: '', intervalMinutes: 15, emailTo: '' })
   const notificationAnchorRef = useRef<HTMLDivElement | null>(null)
-  const deferredFilter = useDeferredValue(feedFilter)
+  const seenRecentItemIdsRef = useRef<Set<number>>(new Set())
+  const dashboardHydratedRef = useRef(false)
 
   const filteredItems = useMemo(() => {
-    const keyword = deferredFilter.trim().toLowerCase()
-    if (!keyword) {
-      return dashboard.recentItems
-    }
+    return dashboard.recentItems.filter((item) => {
+      if (feedFilters.source !== 'all' && item.source !== feedFilters.source) {
+        return false
+      }
 
-    return dashboard.recentItems.filter((item) =>
-      [item.title, item.summary, item.queryLabel, item.source, item.reason]
-        .join(' ')
-        .toLowerCase()
-        .includes(keyword),
-    )
-  }, [dashboard.recentItems, deferredFilter])
+      if (feedFilters.queryLabel !== 'all' && item.queryLabel !== feedFilters.queryLabel) {
+        return false
+      }
+
+      if (!matchesTimeRange(item, feedFilters.timeRange)) {
+        return false
+      }
+
+      if (item.relevanceScore < feedFilters.minRelevance) {
+        return false
+      }
+
+      if (item.authenticityScore < feedFilters.minAuthenticity) {
+        return false
+      }
+
+      if (item.urgency < feedFilters.minUrgency) {
+        return false
+      }
+
+      return true
+    })
+  }, [dashboard.recentItems, feedFilters])
 
   const sortedFilteredItems = useMemo(() => {
     const scoreAccessor: Record<FeedSortKey, (item: DashboardData['recentItems'][number]) => number> = {
-      time: (item) => new Date(item.createdAt).getTime(),
-      urgency: (item) => item.urgency,
+      importance: (item) => getImportanceScore(item),
+      socialHeat: (item) => item.socialHeatScore,
+      publishedTime: (item) => getPublishedTimestamp(item) ?? 0,
+      createdTime: (item) => getTimestamp(item.createdAt),
       authenticity: (item) => item.authenticityScore,
       relevance: (item) => item.relevanceScore,
     }
@@ -168,21 +277,34 @@ function App() {
     const directionFactor = feedSortDirection === 'desc' ? -1 : 1
 
     return [...filteredItems].sort((left, right) => {
+      if (feedSort === 'publishedTime') {
+        const leftPublished = getPublishedTimestamp(left)
+        const rightPublished = getPublishedTimestamp(right)
+
+        if (leftPublished === null && rightPublished !== null) {
+          return 1
+        }
+
+        if (leftPublished !== null && rightPublished === null) {
+          return -1
+        }
+      }
+
       const scoreGap = (getScore(left) - getScore(right)) * directionFactor
       if (scoreGap !== 0) {
         return scoreGap
       }
 
-      return new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+      return getTimestamp(right.createdAt) - getTimestamp(left.createdAt)
     })
   }, [feedSort, feedSortDirection, filteredItems])
 
   const urgentItems = useMemo(
-    () => dashboard.recentItems.filter((item) => item.urgency >= 70).slice(0, 3),
+    () => dashboard.recentItems.filter((item) => item.urgency >= 85),
     [dashboard.recentItems],
   )
   const unreadNotifications = useMemo(
-    () => dashboard.recentItems.filter((item) => !item.siteRead).slice(0, 8),
+    () => dashboard.recentItems.filter((item) => !item.siteRead),
     [dashboard.recentItems],
   )
   const todayNewCount = useMemo(() => {
@@ -215,8 +337,10 @@ function App() {
       startTransition(() => {
         setDashboard(data)
       })
+      return data
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '加载面板失败')
+      return null
     } finally {
       setLoading(false)
       if (showBusy) {
@@ -239,6 +363,54 @@ function App() {
       window.clearInterval(timer)
     }
   }, [])
+
+  useEffect(() => {
+    if (!dashboardHydratedRef.current) {
+      seenRecentItemIdsRef.current = new Set(dashboard.recentItems.map((item) => item.id))
+      dashboardHydratedRef.current = true
+      return
+    }
+
+    const seenIds = seenRecentItemIdsRef.current
+    const newItems = dashboard.recentItems.filter((item) => {
+      if (seenIds.has(item.id)) {
+        return false
+      }
+
+      return Date.now() - new Date(item.createdAt).getTime() <= 5 * 60_000
+    })
+
+    if (newItems.length > 0) {
+      setHotToasts((current) => {
+        const existingIds = new Set(current.map((toast) => toast.item.id))
+        const additions = newItems
+          .filter((item) => !existingIds.has(item.id))
+          .slice(0, 6)
+          .map((item) => ({
+            id: `hot-toast-${item.id}-${Date.now()}`,
+            item,
+          }))
+
+        return [...additions, ...current].slice(0, 6)
+      })
+    }
+
+    seenRecentItemIdsRef.current = new Set(dashboard.recentItems.map((item) => item.id))
+  }, [dashboard.recentItems])
+
+  useEffect(() => {
+    if (hotToasts.length === 0) {
+      return
+    }
+
+    const timers = hotToasts.map((toast, index) => window.setTimeout(() => {
+      setHotToasts((current) => current.filter((item) => item.id !== toast.id))
+    }, 4200 + index * 450))
+
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer))
+    }
+  }, [hotToasts])
 
   useEffect(() => {
     if (!notificationOpen) {
@@ -270,6 +442,7 @@ function App() {
     event.preventDefault()
     setBusy(true)
     setMessage('')
+    setScanReportItems([])
     try {
       await api.createWatchKeyword(keywordForm)
       setKeywordForm({ keyword: '', intervalMinutes: 15, emailTo: '' })
@@ -285,11 +458,21 @@ function App() {
   async function handleRunNow() {
     setBusy(true)
     setMessage('')
+    setScanReportItems([])
     try {
+      const scanStartedAt = Date.now()
       const result = await api.runNow('all')
+      const refreshed = await refreshDashboard()
+      const recentInsertedItems = refreshed
+        ? refreshed.recentItems
+          .filter((item) => new Date(item.createdAt).getTime() >= scanStartedAt - 90_000)
+          .slice(0, result.summary.inserted)
+        : []
+
+      setScanReportItems(recentInsertedItems)
       setMessage(`本次扫描 ${result.summary.scannedTargets} 个目标，候选 ${result.summary.results} 条，入库 ${result.summary.inserted} 条。`)
-      await refreshDashboard()
     } catch (error) {
+      setScanReportItems([])
       setMessage(error instanceof Error ? error.message : '手动扫描失败')
     } finally {
       setBusy(false)
@@ -329,6 +512,29 @@ function App() {
 
   return (
     <main className="app-shell pb-10 text-[var(--text-soft)]">
+      {hotToasts.length > 0 ? (
+        <div className="hot-toast-stack pointer-events-none fixed right-4 top-24 z-40 flex w-[min(26rem,calc(100vw-2rem))] flex-col gap-3">
+          {hotToasts.map((toast) => (
+            <motion.article
+              key={toast.id}
+              initial={{ opacity: 0, x: 24, y: -8 }}
+              animate={{ opacity: 1, x: 0, y: 0 }}
+              exit={{ opacity: 0, x: 18, y: -6 }}
+              transition={{ duration: 0.22, ease: 'easeOut' }}
+              className="hot-toast pointer-events-auto rounded-[22px] p-4"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-dim)]">
+                <span className="source-chip rounded-full px-3 py-1.5 text-[11px] text-[var(--text-strong)]">{toast.item.source}</span>
+                <span className="kind-chip rounded-full px-3 py-1.5 text-[11px] text-[var(--text-soft)]">{toast.item.queryLabel}</span>
+                <span className="ml-auto">刚刚入库</span>
+              </div>
+              <div className="mt-3 text-sm font-semibold leading-6 text-[var(--text-strong)]">{formatHotTitle(toast.item.title, toast.item.source)}</div>
+              <p className="mt-2 text-sm leading-6 text-[var(--text-soft)]">{formatHotSummary(toast.item.summary, toast.item.snippet)}</p>
+            </motion.article>
+          ))}
+        </div>
+      ) : null}
+
       <section className="hero-monitor border-b border-white/8">
         <Spotlight className="hidden md:block" />
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
@@ -406,7 +612,7 @@ function App() {
                         </button>
                       </div>
 
-                      <div className="mt-4 space-y-3">
+                      <div className="notification-panel-body mt-4 space-y-3">
                         {unreadNotifications.length > 0 ? (
                           unreadNotifications.map((item) => (
                             <article key={item.id} className="notification-item rounded-[22px] p-4">
@@ -459,8 +665,23 @@ function App() {
               </div>
 
               {message ? (
-                <div className="mt-4 rounded-2xl border border-[rgba(110,255,230,0.18)] bg-[rgba(110,255,230,0.08)] px-4 py-3 text-sm text-[var(--text-strong)]">
-                  {message}
+                <div className="scan-report mt-4 rounded-2xl border border-[rgba(110,255,230,0.18)] bg-[rgba(110,255,230,0.08)] px-4 py-3 text-sm text-[var(--text-strong)]">
+                  {scanReportItems.length > 0 ? (
+                    <div className="scan-report-list mb-3 space-y-3">
+                      {scanReportItems.map((item) => (
+                        <article key={`scan-report-${item.id}`} className="scan-report-item rounded-2xl p-3">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-dim)]">
+                            <span className="source-chip rounded-full px-3 py-1.5 text-[11px] text-[var(--text-strong)]">{item.source}</span>
+                            <span className="kind-chip rounded-full px-3 py-1.5 text-[11px] text-[var(--text-soft)]">{item.queryLabel}</span>
+                            <span className="ml-auto">{formatTime(item.createdAt)}</span>
+                          </div>
+                          <div className="mt-3 text-sm font-semibold leading-6 text-[var(--text-strong)]">{formatHotTitle(item.title, item.source)}</div>
+                          <p className="mt-2 text-sm leading-6 text-[var(--text-soft)]">{formatHotSummary(item.summary, item.snippet)}</p>
+                        </article>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="scan-report-summary text-sm text-[var(--text-strong)]">{message}</div>
                 </div>
               ) : null}
             </motion.div>
@@ -508,8 +729,8 @@ function App() {
               dashboard={dashboard}
               loading={loading}
               filteredItems={sortedFilteredItems}
-              feedFilter={feedFilter}
-              setFeedFilter={setFeedFilter}
+              feedFilters={feedFilters}
+              setFeedFilters={setFeedFilters}
               feedSort={feedSort}
               setFeedSort={setFeedSort}
               feedSortDirection={feedSortDirection}
@@ -545,8 +766,8 @@ type HomePageProps = {
   dashboard: DashboardData
   loading: boolean
   filteredItems: DashboardData['recentItems']
-  feedFilter: string
-  setFeedFilter: React.Dispatch<React.SetStateAction<string>>
+  feedFilters: FeedFilterState
+  setFeedFilters: React.Dispatch<React.SetStateAction<FeedFilterState>>
   feedSort: FeedSortKey
   setFeedSort: React.Dispatch<React.SetStateAction<FeedSortKey>>
   feedSortDirection: FeedSortDirection
@@ -559,8 +780,8 @@ function HomePage({
   dashboard,
   loading,
   filteredItems,
-  feedFilter,
-  setFeedFilter,
+  feedFilters,
+  setFeedFilters,
   feedSort,
   setFeedSort,
   feedSortDirection,
@@ -570,11 +791,28 @@ function HomePage({
 }: HomePageProps) {
   const pageSize = 15
   const [currentPage, setCurrentPage] = useState(1)
+  const [filtersExpanded, setFiltersExpanded] = useState(false)
+  const sourceOptions = useMemo(
+    () => ['all', ...new Set(dashboard.recentItems.map((item) => item.source))],
+    [dashboard.recentItems],
+  )
+  const queryOptions = useMemo(
+    () => ['all', ...new Set(dashboard.recentItems.map((item) => item.queryLabel))],
+    [dashboard.recentItems],
+  )
   const sortOptions: Array<{ key: FeedSortKey; label: string }> = [
-    { key: 'time', label: '按时间' },
-    { key: 'urgency', label: '按紧急性' },
+    { key: 'importance', label: '按重要程度' },
+    { key: 'socialHeat', label: '按社交热度' },
+    { key: 'publishedTime', label: '按原始发布时间' },
+    { key: 'createdTime', label: '按最新入库' },
     { key: 'authenticity', label: '按真实性' },
     { key: 'relevance', label: '按相关性' },
+  ]
+  const timeRangeOptions: Array<{ key: FeedTimeRange; label: string }> = [
+    { key: 'all', label: '所有发布时间' },
+    { key: '24h', label: '近 24 小时' },
+    { key: '3d', label: '近 3 天' },
+    { key: '7d', label: '近 7 天' },
   ]
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize))
@@ -618,19 +856,19 @@ function HomePage({
           </div>
         </div>
 
-        <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
+        <div className="mt-5 space-y-4">
           <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4 backdrop-blur">
-            <label className="micro-label block">筛选</label>
-            <input
-              className="field-shell mt-3 w-full rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none ring-0 placeholder:text-[var(--text-dim)]"
-              value={feedFilter}
-              onChange={(event) => setFeedFilter(event.target.value)}
-              placeholder="标题、来源、摘要"
-            />
-          </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="micro-label">排序方式</div>
+              <button
+                type="button"
+                onClick={() => setFiltersExpanded((current) => !current)}
+                className={`sort-chip rounded-full px-4 py-2 text-sm transition ${filtersExpanded ? 'active' : ''}`}
+              >
+                {filtersExpanded ? '收起筛选' : '展开筛选'}
+              </button>
+            </div>
 
-          <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4 backdrop-blur xl:min-w-[320px]">
-            <div className="micro-label">排序方式</div>
             <div className="mt-3 flex flex-wrap gap-2">
               {sortOptions.map((option) => (
                 <button
@@ -661,6 +899,87 @@ function HomePage({
               </button>
             </div>
           </div>
+
+          {filtersExpanded ? (
+            <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4 backdrop-blur">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="micro-label block">筛选</label>
+                <button
+                  type="button"
+                  onClick={() => setFeedFilters(defaultFeedFilters)}
+                  className="sort-chip rounded-full px-3 py-1.5 text-xs transition"
+                >
+                  清空筛选
+                </button>
+              </div>
+
+              <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <select
+                  className="field-shell rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none"
+                  value={feedFilters.source}
+                  onChange={(event) => setFeedFilters((current) => ({ ...current, source: event.target.value }))}
+                >
+                  <option value="all">全部来源</option>
+                  {sourceOptions.filter((option) => option !== 'all').map((option) => (
+                    <option key={option} value={option}>{option}</option>
+                  ))}
+                </select>
+
+                <select
+                  className="field-shell rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none"
+                  value={feedFilters.queryLabel}
+                  onChange={(event) => setFeedFilters((current) => ({ ...current, queryLabel: event.target.value }))}
+                >
+                  <option value="all">全部监控词</option>
+                  {queryOptions.filter((option) => option !== 'all').map((option) => (
+                    <option key={option} value={option}>{option}</option>
+                  ))}
+                </select>
+
+                <select
+                  className="field-shell rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none"
+                  value={feedFilters.timeRange}
+                  onChange={(event) => setFeedFilters((current) => ({ ...current, timeRange: event.target.value as FeedTimeRange }))}
+                >
+                  {timeRangeOptions.map((option) => (
+                    <option key={option.key} value={option.key}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <select
+                  className="field-shell rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none"
+                  value={String(feedFilters.minRelevance)}
+                  onChange={(event) => setFeedFilters((current) => ({ ...current, minRelevance: Number(event.target.value) }))}
+                >
+                  {relevanceThresholdOptions.map((value) => (
+                    <option key={`relevance-${value}`} value={value}>{value === 0 ? '相关不限' : `相关 ≥ ${value}`}</option>
+                  ))}
+                </select>
+
+                <select
+                  className="field-shell rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none"
+                  value={String(feedFilters.minAuthenticity)}
+                  onChange={(event) => setFeedFilters((current) => ({ ...current, minAuthenticity: Number(event.target.value) }))}
+                >
+                  {authenticityThresholdOptions.map((value) => (
+                    <option key={`auth-${value}`} value={value}>{value === 0 ? '真实不限' : `真实 ≥ ${value}`}</option>
+                  ))}
+                </select>
+
+                <select
+                  className="field-shell rounded-2xl px-4 py-3 text-sm text-[var(--text-strong)] outline-none"
+                  value={String(feedFilters.minUrgency)}
+                  onChange={(event) => setFeedFilters((current) => ({ ...current, minUrgency: Number(event.target.value) }))}
+                >
+                  {urgencyThresholdOptions.map((value) => (
+                    <option key={`urgency-${value}`} value={value}>紧急 ≥ {value}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="mt-5 space-y-4">
@@ -688,7 +1007,7 @@ function HomePage({
                 </div>
 
                 <h3 className="mt-4 text-xl tracking-[-0.03em] text-[var(--text-strong)]">{hotTitle}</h3>
-                <div className="mt-4 grid gap-2 sm:grid-cols-4">
+                <div className="mt-4 grid gap-2 sm:grid-cols-3">
                   <div className="score-pill rounded-[18px] px-3 py-2">
                     <div className="text-xs text-[var(--text-dim)]">相关</div>
                     <strong>{item.relevanceScore}</strong>
@@ -700,10 +1019,6 @@ function HomePage({
                   <div className="score-pill rounded-[18px] px-3 py-2">
                     <div className="text-xs text-[var(--text-dim)]">紧急</div>
                     <strong>{item.urgency}</strong>
-                  </div>
-                  <div className="score-pill rounded-[18px] px-3 py-2">
-                    <div className="text-xs text-[var(--text-dim)]">置信</div>
-                    <strong>{item.confidence}</strong>
                   </div>
                 </div>
 

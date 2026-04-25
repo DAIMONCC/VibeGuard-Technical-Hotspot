@@ -31,6 +31,7 @@ export interface DashboardData {
     authenticityScore: number
     urgency: number
     confidence: number
+    socialHeatScore: number
     summary: string
     reason: string
     tags: string[]
