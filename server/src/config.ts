@@ -34,7 +34,7 @@ export const config = {
   openRouterApiKey: process.env.OPENROUTER_API_KEY?.trim() ?? '',
   openRouterModel: process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-4.1-mini',
   openRouterSiteUrl: process.env.OPENROUTER_SITE_URL?.trim() || 'http://localhost:5173',
-  openRouterTitle: process.env.OPENROUTER_TITLE?.trim() || 'YD--VibeGuard 技术热点智溯助手',
+  openRouterTitle: process.env.OPENROUTER_TITLE?.trim() || 'VibeGuard Technical Hotspot Traceability Assistant',
   smtpHost: process.env.SMTP_HOST?.trim() ?? '',
   smtpPort: Number(process.env.SMTP_PORT ?? 587),
   smtpSecure: process.env.SMTP_SECURE === 'true',

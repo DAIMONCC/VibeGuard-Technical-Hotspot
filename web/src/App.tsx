@@ -546,8 +546,8 @@ function App() {
                 </span>
                 <div className="brand-mark-copy">
                   <span className="brand-mark-kicker">AI SIGNAL SYSTEM</span>
-                  <p className="brand-mark-title">YD--VibeGuard</p>
-                  <p className="brand-mark-subtitle">技术热点溯源助手</p>
+                  <p className="brand-mark-title">VibeGuard</p>
+                  <p className="brand-mark-subtitle">Technical Hotspot Traceability Assistant</p>
                 </div>
               </div>
             </div>

@@ -1,4 +1,4 @@
-# YD--VibeGuard 技术热点智溯助手
+# VibeGuard Technical Hotspot Traceability Assistant
 
 一个轻量的 AI 热点监控工具，面向需要第一时间发现大模型、AI 编程工具和社区动态的内容创作者。
 
@@ -73,8 +73,7 @@ npm run lint
 ├─ web/                      # React 前端
 ├─ server/                   # Express 后端
 ├─ data/                     # SQLite 数据文件目录
-├─ .github/skills/           # Agent Skill 定义
-└─ tests/scenarios/          # Skill 验收说明
+└─ skills/                   # 独立 Agent Skills 目录
 ```
 
 ## 当前限制
