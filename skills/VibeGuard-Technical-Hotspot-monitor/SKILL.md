@@ -10,7 +10,7 @@ description: "Use when the user wants a self-contained AI hotspot monitoring ski
 Use this Skill when the user wants a self-contained hotspot monitor that:
 
 - directly queries public search and news sources,
-- optionally uses TwitterAPI.io when a key exists,
+- optionally searches X with a separately configured key,
 - stores local state in JSON files,
 - relies on the chat model itself for relevance, authenticity, urgency, and summary analysis.
 
@@ -100,7 +100,10 @@ Default sources require no API key:
 
 Optional enhanced source:
 
-- TwitterAPI.io via `TWITTERAPI_IO_API_KEY`
+- For the standalone skill, TwitterAPI.io has shut down. To include X, set
+  `VIBEGUARD_X_PROVIDER=blipbird` and `BLIPBIRD_API_KEY` in the environment.
+  Each search reads one paid page before local deduplication. Remove both
+  variables to return to the old configuration, or omit `twitter` from `--sources`.
 
 If Twitter is not configured, the Skill still works and should not report that as an error.
 
