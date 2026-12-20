@@ -89,23 +89,24 @@ async function fetchHackerNews(query) {
   }))
 }
 
-async function fetchTwitter(query) {
-  const apiKey = process.env.TWITTERAPI_IO_API_KEY
-  if (!apiKey) {
-    return []
-  }
+const useBlipbird = process.env.VIBEGUARD_X_PROVIDER === 'blipbird'
+const twitterKey = (useBlipbird ? process.env.BLIPBIRD_API_KEY : process.env.TWITTERAPI_IO_API_KEY)?.trim()
 
-  const url = new URL('https://api.twitterapi.io/twitter/tweet/advanced_search')
+async function fetchTwitter(query) {
+  const host = useBlipbird ? 'api.blipbird.com' : 'api.twitterapi.io'
+  const url = new URL(`https://${host}/twitter/tweet/advanced_search`)
   url.searchParams.set('query', query)
   url.searchParams.set('queryType', 'Latest')
 
   const payload = await fetchJson(url.toString(), {
+    redirect: 'error',
     headers: {
-      'x-api-key': apiKey,
+      'x-api-key': twitterKey,
     },
   })
 
-  return (payload.tweets || []).map((item) => mapCandidate('Twitter', {
+  if (!Array.isArray(payload?.tweets)) throw new Error('Invalid Twitter search response')
+  return payload.tweets.map((item) => mapCandidate('Twitter', {
     title: (item.text || '').slice(0, 120),
     url: item.url,
     link: item.url,
@@ -143,14 +144,14 @@ for (const source of sources) {
   if (!runners[source]) {
     skippedSources.push({ source, reason: 'unsupported-source' })
   }
-  if (source === 'twitter' && !process.env.TWITTERAPI_IO_API_KEY) {
+  if (source === 'twitter' && !twitterKey) {
     skippedSources.push({ source, reason: 'missing-twitter-api-key' })
   }
 }
 
 const settled = await Promise.all(
   sources
-    .filter((source) => runners[source])
+    .filter((source) => runners[source] && (source !== 'twitter' || twitterKey))
     .map(async (source) => {
       try {
         const items = await runners[source](query)
